@@ -5,6 +5,7 @@ import { assets } from '../assets.ts'
 import { routes } from '../routes.ts'
 import { getAvalancheForecast, type AvalancheForecast } from '../server/avalanche.ts'
 import { getCalendarData } from '../server/calendar-data.ts'
+import { getGroomingReport, type GroomingReport } from '../server/grooming.ts'
 import { isSummerSeason } from '../server/season.ts'
 import { loadSeasonContext, type SeasonContext } from '../server/season-context.ts'
 import { getSnowReport, type SnowReport } from '../server/snow-report.ts'
@@ -34,7 +35,9 @@ async function attempt<T>(what: string, load: () => Promise<T>): Promise<Loaded<
 
 // The shell, the snow report and the season comparison load together; the season
 // context only waits for the report at the very end, to anchor today on the live total.
-function loadHomeData(): Promise<[Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>]> {
+function loadHomeData(): Promise<
+  [Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>, Loaded<GroomingReport>]
+> {
   let now = new Date()
   let report = attempt('snow report', getSnowReport)
   let season = attempt('historical snowfall', () =>
@@ -44,7 +47,8 @@ function loadHomeData(): Promise<[Shell, Loaded<SnowReport>, Loaded<SeasonContex
     ),
   )
   let avalanche = attempt('avalanche forecast', () => getAvalancheForecast(now))
-  return Promise.all([loadShell(), report, season, avalanche])
+  let grooming = attempt('grooming report', () => getGroomingReport())
+  return Promise.all([loadShell(), report, season, avalanche, grooming])
 }
 
 export default createController(routes, {
@@ -57,8 +61,11 @@ export default createController(routes, {
       // `/?tv` was the original TV-mode URL.
       if (context.url.searchParams.has('tv')) return redirect(routes.tv.href(), 301)
 
-      let [shell, report, season, avalanche] = await loadHomeData()
-      return context.render(<HomePage shell={shell} report={report} season={season} avalanche={avalanche} />, NO_STORE)
+      let [shell, report, season, avalanche, grooming] = await loadHomeData()
+      return context.render(
+        <HomePage shell={shell} report={report} season={season} avalanche={avalanche} grooming={grooming} />,
+        NO_STORE,
+      )
     },
 
     async tv(context) {

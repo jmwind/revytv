@@ -13,8 +13,10 @@
     "node": "24.x"
   },
   "dependencies": {
+    "@types/three": "^0.187.0",
     "@upstash/redis": "^1.36.1",
-    "remix": "3.3.0"
+    "remix": "3.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -9,7 +9,7 @@ export const assets = createAssetServer({
   basePath: '/assets',
   rootDir,
   allowFiles: ['app/routes.ts', 'app/**/public/**'],
-  allowPackages: ['remix'],
+  allowPackages: ['remix', 'three'],
   denyFiles: ['app/**/*.test.*'],
   files: {
     extensions: ['.svg', '.png', '.jpg', '.woff2'],

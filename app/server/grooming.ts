@@ -1,0 +1,96 @@
+// Fetch and parse Revelstoke Mountain Resort's live lifts & grooming report.
+import { storage as defaultStorage, type KeyValueStore } from './storage.ts'
+
+export const GROOMING_URL = 'https://www.revelstokemountainresort.com/mountain/conditions/lifts-grooming/'
+const CACHE_KEY = 'grooming:cache'
+const CACHE_TTL_SECONDS = 600
+const USER_AGENT = 'Mozilla/5.0 (compatible; RevyTV/1.0)'
+
+export interface RunGrooming {
+  name: string
+  open: boolean
+  groomed: boolean
+}
+
+export interface GroomingReport {
+  runs: RunGrooming[]
+  groomedCount: number
+  openCount: number
+  totalCount: number
+  fetchedAt: string
+  source: string
+}
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function normalizeRunName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+export function parseGroomingReport(html: string): Omit<GroomingReport, 'fetchedAt' | 'source'> {
+  let byKey = new Map<string, RunGrooming>()
+  let rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi
+  let match: RegExpExecArray | null
+
+  while ((match = rowRe.exec(html)) !== null) {
+    let row = match[1] ?? ''
+    let nameMatch = row.match(/<td[^>]*class="[^"]*\brun-name\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i)
+    if (!nameMatch?.[1]) continue
+    let name = decodeEntities(nameMatch[1].replace(/<[^>]*>/g, ' '))
+    if (!name) continue
+
+    let infoMatch = row.match(/<td[^>]*class="[^"]*\brun-info\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i)
+    let info = infoMatch?.[1] ?? row
+    let open = /run-status--open\b/i.test(info) || (/>\s*Open\s*</i.test(info) && !/run-status--closed\b/i.test(info))
+    // Resort SVG uses #groomed vs #ungroomed; check explicitly for #groomed without matching #ungroomed
+    let groomed = /#groomed\b/i.test(info) || /run-status--groomed\b/i.test(info) || (/\bgroomed\b/i.test(info) && !/\bungroomed\b/i.test(info))
+
+    let key = normalizeRunName(name)
+    let prev = byKey.get(key)
+    if (prev) {
+      prev.open = prev.open || open
+      prev.groomed = prev.groomed || groomed
+    } else {
+      byKey.set(key, { name, open, groomed })
+    }
+  }
+
+  let runs = [...byKey.values()]
+  let groomedCount = runs.filter((r) => r.groomed).length
+  let openCount = runs.filter((r) => r.open).length
+  return { runs, groomedCount, openCount, totalCount: runs.length }
+}
+
+export async function getGroomingReport(
+  deps: { storage?: KeyValueStore; fetch?: typeof fetch } = {},
+): Promise<GroomingReport> {
+  let store = deps.storage ?? defaultStorage
+  let doFetch = deps.fetch ?? fetch
+
+  let cached = await store.get<GroomingReport>(CACHE_KEY)
+  if (cached?.runs) return cached
+
+  let res = await doFetch(GROOMING_URL, { headers: { 'User-Agent': USER_AGENT } })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  let html = await res.text()
+  let parsed = parseGroomingReport(html)
+  let report: GroomingReport = {
+    ...parsed,
+    fetchedAt: new Date().toISOString(),
+    source: GROOMING_URL,
+  }
+  await store.set(CACHE_KEY, report, CACHE_TTL_SECONDS)
+  return report
+}

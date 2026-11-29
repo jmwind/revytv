@@ -170,7 +170,7 @@
     padding: 0 var(--page-pad) 56px;
   }
 
-  /* Indexed editorial folio rule: mono index + optical serif heading + technical aside. */
+  /* Editorial section rule: optical serif heading over a crisp hairline. */
   .section-head {
     display: flex;
     align-items: baseline;
@@ -179,21 +179,6 @@
     padding: 32px 0 9px;
     border-bottom: 1px solid var(--rule-strong);
     margin-bottom: 14px;
-  }
-
-  .section-head .title-group {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .section-head .idx {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--signal);
-    letter-spacing: 0.06em;
   }
 
   .section-head h2 {
@@ -210,11 +195,6 @@
     font-size: 11px;
     letter-spacing: 0.02em;
     text-align: right;
-  }
-
-  .section-head .aside b {
-    color: var(--ink);
-    font-weight: 600;
   }
 
   .panel {

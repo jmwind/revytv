@@ -2,6 +2,7 @@ import { css } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import type { AvalancheForecast } from '../server/avalanche.ts'
+import type { GroomingReport } from '../server/grooming.ts'
 import type { SeasonContext } from '../server/season-context.ts'
 import type { SnowReport } from '../server/snow-report.ts'
 import { Nav } from '../ui/nav.tsx'
@@ -12,7 +13,7 @@ import { WindyMap } from '../ui/public/windy-map.tsx'
 import { SeasonPanel } from '../ui/season-panel.tsx'
 import { AvalancheCard } from '../ui/avalanche-card.tsx'
 import { SnowStats } from '../ui/snow-stats.tsx'
-import { ZoneStatus, zoneSummary } from '../ui/zone-status.tsx'
+import { ZoneStatus } from '../ui/zone-status.tsx'
 import type { Loaded } from './controller.tsx'
 import { Document, type Shell } from './document.tsx'
 
@@ -21,14 +22,15 @@ export interface HomePageProps {
   report: Loaded<SnowReport>
   season: Loaded<SeasonContext>
   avalanche: Loaded<AvalancheForecast>
+  grooming: Loaded<GroomingReport>
 }
 
 const layout = css({
   '& .top': {
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1.38fr) minmax(340px, 1fr)',
-    gap: '16px',
-    marginTop: '18px',
+    gap: '24px',
+    marginTop: '20px',
     alignItems: 'stretch',
   },
   '& .top > *': { minWidth: 0 },
@@ -79,16 +81,13 @@ function Notice(handle: Handle<{ what: string; error: string | null }>) {
 
 export function HomePage(handle: Handle<HomePageProps>) {
   return () => {
-    let { shell, report, season, avalanche } = handle.props
+    let { shell, report, season, avalanche, grooming } = handle.props
     let r = report.value
     let s = season.value
     let a = avalanche.value
+    let g = grooming.value
     // A report cached before zones were parsed has none; the section simply stays off.
     let zones = r?.zones ?? []
-    let forecastTotal = r ? r.forecast.reduce((sum, d) => sum + (d.amount || 0), 0) : 0
-    let snowPeriods = r ? r.forecast.filter((d) => (d.amount || 0) > 0).length : 0
-    let sec = 0
-    let nextIdx = () => String(++sec).padStart(2, '0')
 
     return (
       <Document
@@ -116,19 +115,7 @@ export function HomePage(handle: Handle<HomePageProps>) {
           </div>
 
           <div class="section-head">
-            <span class="title-group">
-              <span class="idx">{nextIdx()}</span>
-              <h2>Alpine forecast</h2>
-            </span>
-            <span class="aside">
-              {r ? (
-                <>
-                  <b>{forecastTotal} cm</b> across {snowPeriods} of {r.forecast.length} periods · click any period for revision log
-                </>
-              ) : (
-                ''
-              )}
-            </span>
+            <h2>Alpine forecast</h2>
           </div>
           {r ? (
             <ForecastStrip
@@ -146,42 +133,24 @@ export function HomePage(handle: Handle<HomePageProps>) {
           {zones.length ? (
             <>
               <div class="section-head">
-                <span class="title-group">
-                  <span class="idx">{nextIdx()}</span>
-                  <h2>Terrain &amp; alpine zones</h2>
-                </span>
-                <span class="aside">
-                  <b>{zoneSummary(zones)}</b> · Mt. Mackenzie relief
-                </span>
+                <h2>Terrain &amp; alpine zones</h2>
               </div>
-              <ZoneStatus zones={zones} />
+              <ZoneStatus zones={zones} grooming={g} />
             </>
           ) : null}
 
           <div class="section-head">
-            <span class="title-group">
-              <span class="idx">{nextIdx()}</span>
-              <h2>Live mountain optics</h2>
-            </span>
-            <span class="aside">4 stations · 10 min cadence · click to inspect</span>
+            <h2>Live mountain optics</h2>
           </div>
           <WebcamGrid cams={WEBCAMS} />
 
           <div class="section-head">
-            <span class="title-group">
-              <span class="idx">{nextIdx()}</span>
-              <h2>Avalanche bulletin</h2>
-            </span>
-            <span class="aside">Avalanche Canada · Columbia Mountains</span>
+            <h2>Avalanche bulletin</h2>
           </div>
           {a ? <AvalancheCard forecast={a} /> : <Notice what="Avalanche forecast" error={avalanche.error} />}
 
           <div class="section-head">
-            <span class="title-group">
-              <span class="idx">{nextIdx()}</span>
-              <h2>Synoptic snow accumulation</h2>
-            </span>
-            <span class="aside">Windy · animated regional snowfall</span>
+            <h2>Synoptic snow accumulation</h2>
           </div>
           <WindyMap />
 

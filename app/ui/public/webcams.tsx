@@ -50,14 +50,25 @@ const gridStyle = css({
     left: 0,
     right: 0,
     bottom: 0,
-    padding: '18px 10px 8px',
-    color: '#fff',
-    fontSize: '12px',
-    fontWeight: 600,
-    textShadow: '0 1px 2px rgb(0 0 0 / 0.6)',
-    background: 'linear-gradient(to top, rgb(0 0 0 / 0.55), transparent)',
+    padding: '22px 10px 8px',
+    color: '#faf8f3',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    fontWeight: 500,
+    letterSpacing: '0.03em',
+    textShadow: '0 1px 2px rgb(0 0 0 / 0.7)',
+    background: 'linear-gradient(to top, rgb(10 11 14 / 0.72), transparent)',
     pointerEvents: 'none',
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: '7px',
   },
+  '& figcaption .cam-idx': {
+    color: 'var(--signal)',
+    fontSize: '10px',
+    fontWeight: 600,
+  },
+  '& figure:hover img': { filter: 'contrast(1.04)' },
   '& figure.failed figcaption::after': { content: '" · unavailable"', fontWeight: 400 },
   '& figure button': {
     position: 'absolute',
@@ -137,7 +148,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
   return () => (
     <>
       <div class="webcams" mix={gridStyle}>
-        {handle.props.cams.map((cam) => {
+        {handle.props.cams.map((cam, idx) => {
           let cls = ['', loaded.has(cam.id) ? 'loaded' : '', failed.has(cam.id) ? 'failed loaded' : ''].join(' ').trim()
           return (
             <figure key={cam.id} class={cls || undefined}>
@@ -156,7 +167,10 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
                   }),
                 ]}
               />
-              <figcaption>{cam.name}</figcaption>
+              <figcaption>
+                <span class="cam-idx">0{idx + 1}</span>
+                <span>{cam.name}</span>
+              </figcaption>
               <button type="button" mix={on('click', () => show(cam))}>
                 Enlarge {cam.name}
               </button>

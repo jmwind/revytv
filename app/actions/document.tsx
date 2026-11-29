@@ -16,7 +16,7 @@ export async function loadShell(): Promise<Shell> {
 }
 
 const FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap'
+  'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap'
 
 export const SITE_URL = 'https://truflake.com'
 
@@ -46,8 +46,8 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <meta name="color-scheme" content="light dark" />
-          <meta name="theme-color" content="#f4f4f0" media="(prefers-color-scheme: light)" />
-          <meta name="theme-color" content="#0f141c" media="(prefers-color-scheme: dark)" />
+          <meta name="theme-color" content="#f2eee6" media="(prefers-color-scheme: light)" />
+          <meta name="theme-color" content="#0d0e11" media="(prefers-color-scheme: dark)" />
           {description ? <meta name="description" content={description} /> : null}
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="canonical" href={url} />

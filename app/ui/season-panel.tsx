@@ -30,32 +30,48 @@ const panelStyle = css({
     gap: '12px',
     padding: '14px 18px 0',
   },
-  '& .head h2': { fontSize: '14px', fontWeight: 600 },
+  '& .head h2': {
+    fontFamily: 'var(--font-serif)',
+    fontSize: '18px',
+    fontWeight: 400,
+    letterSpacing: '-0.01em',
+  },
   '& .head .more': {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '2px',
+    fontFamily: 'var(--font-mono)',
     color: 'var(--route)',
-    fontSize: '13px',
+    fontSize: '11px',
     fontWeight: 500,
+    letterSpacing: '0.05em',
+    textTransform: 'uppercase',
     whiteSpace: 'nowrap',
   },
   '& .verdict': {
     padding: '4px 18px 0',
     display: 'flex',
     alignItems: 'baseline',
-    gap: '8px',
+    gap: '10px',
     flexWrap: 'wrap',
   },
   '& .verdict .figure': {
     fontFamily: 'var(--font-cond)',
     fontWeight: 600,
-    fontSize: '30px',
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
+    fontSize: '34px',
+    lineHeight: 0.98,
+    letterSpacing: '-0.025em',
+  },
+  '& .verdict .figure small': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '12px',
+    fontWeight: 400,
+    color: 'var(--ink-3)',
+    marginLeft: '3px',
+    letterSpacing: 0,
   },
   '& .verdict .vs': { color: 'var(--ink-2)', fontSize: '13px' },
-  '& .verdict .vs b': { fontWeight: 600 },
+  '& .verdict .vs b': { fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 600 },
   // The band scales with the card: the span is a block so the svg's 100% means the card width.
   '& .chart': { padding: '6px 10px 0', flex: '1 1 auto', display: 'flex', alignItems: 'flex-end' },
   '& .chart .wide, & .chart .narrow': { display: 'block', width: '100%', minWidth: 0 },
@@ -66,8 +82,10 @@ const panelStyle = css({
     flexWrap: 'wrap',
     gap: '4px 14px',
     padding: '2px 18px 8px',
+    fontFamily: 'var(--font-mono)',
     color: 'var(--ink-3)',
-    fontSize: '12px',
+    fontSize: '10.5px',
+    letterSpacing: '0.02em',
   },
   '& .legend span': { whiteSpace: 'nowrap' },
   '& .legend i': {
@@ -80,11 +98,11 @@ const panelStyle = css({
   },
   '& .legend i.mean': { borderTopStyle: 'dashed', borderTopColor: 'var(--ink-2)', borderTopWidth: '1.5px' },
   '& .legend i.range': {
-    height: '9px',
+    height: '8px',
     borderTop: 0,
     border: '1px solid var(--rule)',
     background: 'repeating-linear-gradient(45deg, var(--ink-3) 0 1px, transparent 1px 4px)',
-    opacity: 0.8,
+    opacity: 0.85,
   },
   // Four facts in a row, hairline seams from the grid gap.
   '& .facts': {
@@ -93,25 +111,40 @@ const panelStyle = css({
     gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
     gap: '1px',
     background: 'var(--rule-2)',
-    borderTop: '1px solid var(--rule-2)',
+    borderTop: '1px solid var(--rule)',
     borderRadius: '0 0 var(--radius-m) var(--radius-m)',
     overflow: 'hidden',
   },
   '& .facts div': {
     background: 'var(--panel)',
-    padding: '8px 14px 10px',
+    padding: '9px 12px 10px',
     minWidth: 0,
   },
-  '& .facts dt': { color: 'var(--ink-2)', fontSize: '12px', whiteSpace: 'nowrap' },
+  '& .facts dt': {
+    fontFamily: 'var(--font-mono)',
+    color: 'var(--ink-3)',
+    fontSize: '10px',
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
   '& .facts dd': {
-    margin: 0,
+    margin: '3px 0 0',
     fontFamily: 'var(--font-cond)',
-    fontSize: '19px',
+    fontSize: '20px',
     fontWeight: 600,
-    lineHeight: 1.1,
+    lineHeight: 1.05,
     whiteSpace: 'nowrap',
   },
-  '& .facts dd small': { fontFamily: 'var(--font)', fontSize: '12px', color: 'var(--ink-3)', fontWeight: 400, marginLeft: '4px' },
+  '& .facts dd small': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '10.5px',
+    color: 'var(--ink-3)',
+    fontWeight: 400,
+    marginLeft: '4px',
+  },
   '@media (max-width: 720px)': {
     '& .chart .wide': { display: 'none' },
     '& .chart .narrow': { display: 'block' },
@@ -135,12 +168,20 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
           </span>
         </div>
         <div class="verdict">
-          <span class="figure">{c.current != null ? `${c.current} cm` : '–'}</span>
+          <span class="figure">
+            {c.current != null ? (
+              <>
+                {c.current}
+                <small>cm</small>
+              </>
+            ) : (
+              '–'
+            )}
+          </span>
           <span class="vs">
             {inSeason ? (
               <>
-                by {date}, <b class={verdictClass}>{diff != null ? `${signed(diff)} cm` : '–'}</b> vs. the {c.mean} cm
-                mean
+                by {date}, <b class={verdictClass}>{diff != null ? `${signed(diff)} cm` : '–'}</b> vs. {c.mean} cm mean
               </>
             ) : (
               <>off-season; last season closed at {c.current ?? '–'} cm</>
@@ -169,7 +210,7 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
         </div>
         <dl class="facts">
           <div>
-            <dt>Rank by {date}</dt>
+            <dt>Rank · {date}</dt>
             <dd>{c.rank != null ? `${c.rank} of ${c.comparedCount + 1}` : '–'}</dd>
           </div>
           <div>
@@ -178,7 +219,7 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
                 <dt>On pace for</dt>
                 <dd>
                   {c.projectedTotal} cm
-                  {c.endOfSeason.mean != null ? <small>mean {c.endOfSeason.mean}</small> : null}
+                  {c.endOfSeason.mean != null ? <small>avg {c.endOfSeason.mean}</small> : null}
                 </dd>
               </>
             ) : (
@@ -197,7 +238,7 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
             )}
           </div>
           <div>
-            <dt>Most by {date}</dt>
+            <dt>High · {date}</dt>
             <dd>
               {c.max ? (
                 <>
@@ -209,7 +250,7 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
             </dd>
           </div>
           <div>
-            <dt>Least by {date}</dt>
+            <dt>Low · {date}</dt>
             <dd>
               {c.min ? (
                 <>

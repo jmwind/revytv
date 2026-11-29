@@ -26,13 +26,12 @@ export interface HomePageProps {
 const layout = css({
   '& .top': {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.45fr) minmax(320px, 1fr)',
+    gridTemplateColumns: 'minmax(0, 1.38fr) minmax(340px, 1fr)',
     gap: '16px',
-    marginTop: '16px',
+    marginTop: '18px',
     alignItems: 'stretch',
   },
   '& .top > *': { minWidth: 0 },
-  '& .forecast': { marginTop: '16px' },
   '& .notice': {
     padding: '14px 18px',
     display: 'flex',
@@ -41,18 +40,21 @@ const layout = css({
     color: 'var(--ink-2)',
   },
   '& .notice b': { color: 'var(--warn)', fontWeight: 600 },
-  '& .notice code': { fontFamily: 'ui-monospace, monospace', fontSize: '12px' },
+  '& .notice code': { fontFamily: 'var(--font-mono)', fontSize: '12px' },
   '& footer': {
-    marginTop: '40px',
+    marginTop: '48px',
     paddingTop: '14px',
-    borderTop: '1px solid var(--rule)',
+    borderTop: '1px solid var(--rule-strong)',
     display: 'flex',
     flexWrap: 'wrap',
     gap: '6px 20px',
     color: 'var(--ink-2)',
-    fontSize: '12px',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    letterSpacing: '0.02em',
   },
-  '& footer a': { color: 'var(--ink-2)' },
+  '& footer a': { color: 'var(--ink)' },
+  '& footer .colophon': { marginLeft: 'auto' },
   '@media (max-width: 980px)': {
     '& .top': { gridTemplateColumns: '1fr' },
   },
@@ -83,6 +85,10 @@ export function HomePage(handle: Handle<HomePageProps>) {
     let a = avalanche.value
     // A report cached before zones were parsed has none; the section simply stays off.
     let zones = r?.zones ?? []
+    let forecastTotal = r ? r.forecast.reduce((sum, d) => sum + (d.amount || 0), 0) : 0
+    let snowPeriods = r ? r.forecast.filter((d) => (d.amount || 0) > 0).length : 0
+    let sec = 0
+    let nextIdx = () => String(++sec).padStart(2, '0')
 
     return (
       <Document
@@ -110,9 +116,18 @@ export function HomePage(handle: Handle<HomePageProps>) {
           </div>
 
           <div class="section-head">
-            <h2>Alpine forecast</h2>
+            <span class="title-group">
+              <span class="idx">{nextIdx()}</span>
+              <h2>Alpine forecast</h2>
+            </span>
             <span class="aside">
-              {r ? `${r.forecast.length} periods from the resort` : ''}
+              {r ? (
+                <>
+                  <b>{forecastTotal} cm</b> across {snowPeriods} of {r.forecast.length} periods · click any period for revision log
+                </>
+              ) : (
+                ''
+              )}
             </span>
           </div>
           {r ? (
@@ -131,36 +146,50 @@ export function HomePage(handle: Handle<HomePageProps>) {
           {zones.length ? (
             <>
               <div class="section-head">
-                <h2>Zone status</h2>
-                <span class="aside">{zoneSummary(zones)} · from the resort</span>
+                <span class="title-group">
+                  <span class="idx">{nextIdx()}</span>
+                  <h2>Terrain &amp; alpine zones</h2>
+                </span>
+                <span class="aside">
+                  <b>{zoneSummary(zones)}</b> · Mt. Mackenzie relief
+                </span>
               </div>
               <ZoneStatus zones={zones} />
             </>
           ) : null}
 
           <div class="section-head">
-            <h2>Cameras</h2>
-            <span class="aside">Refresh every 10 minutes · click to enlarge</span>
+            <span class="title-group">
+              <span class="idx">{nextIdx()}</span>
+              <h2>Live mountain optics</h2>
+            </span>
+            <span class="aside">4 stations · 10 min cadence · click to inspect</span>
           </div>
           <WebcamGrid cams={WEBCAMS} />
 
           <div class="section-head">
-            <h2>Avalanche forecast</h2>
-            <span class="aside">Avalanche Canada · the forecast area around the resort</span>
+            <span class="title-group">
+              <span class="idx">{nextIdx()}</span>
+              <h2>Avalanche bulletin</h2>
+            </span>
+            <span class="aside">Avalanche Canada · Columbia Mountains</span>
           </div>
           {a ? <AvalancheCard forecast={a} /> : <Notice what="Avalanche forecast" error={avalanche.error} />}
 
           <div class="section-head">
-            <h2>Snow accumulation map</h2>
-            <span class="aside">Windy · snow forecast, animated</span>
+            <span class="title-group">
+              <span class="idx">{nextIdx()}</span>
+              <h2>Synoptic snow accumulation</h2>
+            </span>
+            <span class="aside">Windy · animated regional snowfall</span>
           </div>
           <WindyMap />
 
           <footer>
-            <span>Data: Revelstoke Mountain Resort snow report and historical tracker, Avalanche Canada, Open-Meteo, Windy.</span>
-            {r ? <span>Stored in {r.storageMode === 'upstash-redis' ? 'Upstash Redis' : 'a local JSON file'}.</span> : null}
-            <span>
-              <a href="/about">About this obsession</a>
+            <span>Sources: Revelstoke Mountain Resort, Avalanche Canada, Open-Meteo, Windy.</span>
+            {r ? <span>Store: {r.storageMode === 'upstash-redis' ? 'Upstash Redis' : 'local JSON'}.</span> : null}
+            <span class="colophon">
+              <a href="/about">About this obsession →</a>
             </span>
           </footer>
         </div>

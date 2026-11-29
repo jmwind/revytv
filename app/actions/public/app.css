@@ -1,4 +1,5 @@
-/* Truflake global styles: tokens, base, and the few shared layout classes.
+/* Truflake global styles: tokens, base, and shared architectural layout classes.
+   World: Alpine Survey & Field Almanac (Swiss topographic print × observatory instrument).
    Component-local styles live beside their components via css(). */
 @layer base, rmx, app;
 
@@ -6,36 +7,41 @@
   :root {
     color-scheme: light dark;
 
-    /* Ground and panels: matte paper by day, midnight ink by night. */
-    --paper: light-dark(#f4f4f0, #0f141c);
-    --panel: light-dark(#ffffff, #161c26);
-    --panel-2: light-dark(#f7f7f3, #1b2230);
-    --scrim: light-dark(rgb(21 24 28 / 0.55), rgb(8 11 16 / 0.62));
+    /* Ground and plates: warm archival map paper by day, warm observatory obsidian by night. */
+    --paper: light-dark(#f2eee6, #0d0e11);
+    --panel: light-dark(#faf8f3, #13151a);
+    --panel-2: light-dark(#ece7dc, #1a1d24);
+    --scrim: light-dark(rgb(23 22 20 / 0.56), rgb(6 7 10 / 0.72));
 
     /* Ink. */
-    --ink: light-dark(#15181c, #e8ebef);
-    --ink-2: light-dark(#4a5058, #a3abb8);
-    --ink-3: light-dark(#656c78, #848d9c);
+    --ink: light-dark(#171614, #ebe7df);
+    --ink-2: light-dark(#4e4a43, #9d988e);
+    --ink-3: light-dark(#726d64, #76726a);
 
-    /* Hairlines. */
-    --rule: light-dark(#d9dbd4, #2a3240);
-    --rule-2: light-dark(#e8e9e3, #1f2633);
-    --rule-strong: var(--ink);
+    /* Hairlines & plotting grid. */
+    --rule: light-dark(#d5cfc3, #272a32);
+    --rule-2: light-dark(#e6e1d6, #1e2128);
+    --rule-strong: light-dark(#171614, #464b57);
+    --grid-dot: light-dark(rgb(23 22 20 / 0.065), rgb(235 231 223 / 0.055));
 
-    /* Route ink: the one accent. */
-    --route: light-dark(#1d4fd8, #7aa2ff);
-    --route-ink: light-dark(#ffffff, #0f141c);
-    --route-soft: light-dark(#e7edfc, #1c2a4a);
+    /* Survey Cobalt: primary technical ink (season curve, freezing line, links, focus). */
+    --route: light-dark(#1a4d8f, #78a9ff);
+    --route-ink: light-dark(#faf8f3, #0d0e11);
+    --route-soft: light-dark(rgb(26 77 143 / 0.11), rgb(120 169 255 / 0.14));
 
-    /* Deltas keep the site's established meaning. */
-    --up: light-dark(#1a7f4b, #5fd39a);
-    --up-soft: light-dark(#e3f3ea, #163326);
-    --down: light-dark(#c2311f, #ff7b6b);
-    --down-soft: light-dark(#fbe7e3, #3a1c18);
+    /* Alpine Vermilion: restrained instrument pinpoint (folio indices, active datum). */
+    --signal: light-dark(#c44525, #ef6f4e);
+    --signal-soft: light-dark(rgb(196 69 37 / 0.1), rgb(239 111 78 / 0.14));
+
+    /* Semantic deltas & snow wash. */
+    --up: light-dark(#197351, #54cfa0);
+    --up-soft: light-dark(rgb(25 115 81 / 0.085), rgb(84 207 160 / 0.09));
+    --down: light-dark(#b83728, #ee7362);
+    --down-soft: light-dark(rgb(184 55 40 / 0.075), rgb(238 115 98 / 0.085));
     --flat: var(--ink-3);
-    --warn: light-dark(#a8690f, #f0b84a);
+    --warn: light-dark(#a4620c, #eab248);
 
-    /* Avalanche Canada danger scale, 1 Low to 5 Extreme. */
+    /* Avalanche Canada danger scale, 1 Low to 5 Extreme (safety-standard colours). */
     --danger-1: #52ba4a;
     --danger-2: #fff300;
     --danger-3: #f79218;
@@ -43,18 +49,22 @@
     --danger-5: #231f20;
 
     /* Weather scene: falling flakes, the drift they pile into, rain streaks. */
-    --flake: light-dark(rgb(96 128 170 / 0.35), rgb(255 255 255 / 0.45));
-    --drift: light-dark(rgb(205 220 238 / 0.6), rgb(190 205 228 / 0.28));
-    --rain: light-dark(rgb(70 110 180 / 0.45), rgb(150 190 255 / 0.5));
+    --flake: light-dark(rgb(74 102 142 / 0.36), rgb(235 231 223 / 0.42));
+    --drift: light-dark(rgb(188 205 224 / 0.52), rgb(170 185 208 / 0.22));
+    --rain: light-dark(rgb(56 96 164 / 0.42), rgb(140 184 255 / 0.48));
 
+    /* Precision architectural radii — no soft SaaS cards. */
     --radius-s: 2px;
-    --radius-m: 8px;
+    --radius-m: 3px;
 
+    /* Three typographic voices: Editorial Serif, Technical Mono, Condensed Data + Sans Body. */
     --font: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-cond: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
+    --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
     --page-max: 1440px;
-    --page-pad: clamp(16px, 2.5vw, 32px);
+    --page-pad: clamp(16px, 2.5vw, 34px);
 
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -73,7 +83,9 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--paper);
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 24px 24px;
     color: var(--ink);
     font-family: var(--font);
     font-size: 14px;
@@ -103,7 +115,7 @@
   a {
     color: var(--route);
     text-decoration-thickness: 1px;
-    text-underline-offset: 0.16em;
+    text-underline-offset: 0.18em;
   }
 
   h1,
@@ -155,29 +167,54 @@
   .page {
     width: min(100%, var(--page-max));
     margin-inline: auto;
-    padding: 0 var(--page-pad) 48px;
+    padding: 0 var(--page-pad) 56px;
   }
 
-  /* Section heading: a hairline rule with the title set into it, like a guidebook's route header. */
+  /* Indexed editorial folio rule: mono index + optical serif heading + technical aside. */
   .section-head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 16px;
-    padding: 28px 0 10px;
+    padding: 32px 0 9px;
     border-bottom: 1px solid var(--rule-strong);
-    margin-bottom: 16px;
+    margin-bottom: 14px;
+  }
+
+  .section-head .title-group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .section-head .idx {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--signal);
+    letter-spacing: 0.06em;
   }
 
   .section-head h2 {
-    font-size: 19px;
-    font-weight: 600;
-    line-height: 1.2;
+    font-family: var(--font-serif);
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
   }
 
   .section-head .aside {
+    font-family: var(--font-mono);
     color: var(--ink-2);
-    font-size: 13px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    text-align: right;
+  }
+
+  .section-head .aside b {
+    color: var(--ink);
+    font-weight: 600;
   }
 
   .panel {
@@ -205,5 +242,17 @@
 
   .delta-flat {
     color: var(--flat);
+  }
+
+  @media (max-width: 640px) {
+    .section-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding-top: 24px;
+    }
+    .section-head .aside {
+      text-align: left;
+    }
   }
 }

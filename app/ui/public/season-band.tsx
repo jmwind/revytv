@@ -116,7 +116,7 @@ export function SeasonBand(handle: Handle<SeasonBandProps>) {
         width="100%"
         role="img"
         aria-label="Season snowfall compared with the historical range"
-        style={{ fontFamily: 'var(--font)', fontSize: '11px' }}
+        style={{ fontFamily: 'var(--font-mono)', fontSize: '10px' }}
       >
         <defs>
           <pattern id={hatchId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -166,13 +166,13 @@ export function SeasonBand(handle: Handle<SeasonBandProps>) {
         />
         {todayIndex != null && todayValue != null ? (
           <g>
-            <circle cx={x(todayIndex)} cy={y(todayValue)} r={compact ? 3 : 4} fill="var(--route)" stroke="var(--panel)" stroke-width="1.5" />
+            <circle cx={x(todayIndex)} cy={y(todayValue)} r={compact ? 3.5 : 4.5} fill="var(--signal)" stroke="var(--panel)" stroke-width="1.5" />
             {!compact ? (
               <text
                 x={x(todayIndex) + (todayIndex > n * 0.8 ? -8 : 8)}
                 y={y(todayValue) - 8}
                 text-anchor={todayIndex > n * 0.8 ? 'end' : 'start'}
-                fill="var(--route)"
+                fill="var(--signal)"
                 font-weight="600"
               >
                 {todayValue} cm

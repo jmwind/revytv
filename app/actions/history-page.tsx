@@ -17,8 +17,8 @@ const style = css({
     margin: '28px 0 16px',
     flexWrap: 'wrap',
   },
-  '& .intro h1': { fontSize: '34px', fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.05 },
-  '& .intro p': { color: 'var(--ink-2)', maxWidth: '60ch', marginTop: '8px' },
+  '& .intro h1': { fontFamily: 'var(--font-serif)', fontSize: '38px', fontWeight: 400, letterSpacing: '-0.02em', lineHeight: 1.05 },
+  '& .intro p': { color: 'var(--ink-2)', maxWidth: '62ch', marginTop: '8px' },
   '& .intro .verdict': {
     display: 'flex',
     flexDirection: 'column',

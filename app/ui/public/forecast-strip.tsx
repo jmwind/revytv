@@ -35,7 +35,7 @@ const ELEVATIONS = [
 const LEGEND = [SUBPEAK, ...ELEVATIONS.filter((e) => e.label !== 'Village')]
 const Y_MAX = 2350
 const Y_MIN = 400
-const PLOT_H = 150
+const PLOT_H = 152
 
 function elevationY(m: number): number {
   let clamped = Math.min(Y_MAX, Math.max(Y_MIN, m))
@@ -44,7 +44,7 @@ function elevationY(m: number): number {
 
 const stripStyle = css({
   '--cols': 10,
-  '--gutter': '88px',
+  '--gutter': '94px',
   '& .days': {
     display: 'grid',
     gridTemplateColumns: 'var(--gutter) repeat(var(--cols), minmax(0, 1fr))',
@@ -59,14 +59,20 @@ const stripStyle = css({
   '& .days .gutter': {
     borderRight: '1px solid var(--rule)',
     padding: '12px 10px',
+    fontFamily: 'var(--font-mono)',
     color: 'var(--ink-3)',
-    fontSize: '12px',
+    fontSize: '10px',
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
     display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
     alignItems: 'flex-end',
+    textAlign: 'right',
   },
   '& .day': {
     appearance: 'none',
-    background: 'none',
+    background: 'var(--panel)',
     border: 0,
     borderRight: '1px solid var(--rule-2)',
     padding: '12px 8px 10px',
@@ -77,38 +83,88 @@ const stripStyle = css({
     textAlign: 'center',
     cursor: 'pointer',
     minWidth: 0,
-    boxShadow: 'inset 0 3px 0 var(--tone)',
-    transition: 'filter 150ms var(--ease-out)',
+    position: 'relative',
+    transition: 'background-color 150ms var(--ease-out)',
   },
   '& .day:last-child': { borderRight: 0 },
-  // Snow day or not, readable from across the room: green means it snows, red means it does not.
-  '& .day.snow': { '--tone': 'var(--up)', background: 'var(--up-soft)' },
-  '& .day.calm': { '--tone': 'var(--down)', background: 'var(--down-soft)' },
-  '& .day:hover': { filter: 'saturate(1.3)' },
-  '& .day .name': { fontWeight: 600, fontSize: '13px', lineHeight: 1.2 },
-  '& .day .date': { color: 'var(--ink-3)', fontSize: '12px' },
-  '& .day .icon': { color: 'var(--tone)', margin: '4px 0 2px' },
+  // Quiet paper for calm days; luminous snow wash + top rule only when snow is forecast.
+  '& .day.snow': {
+    '--tone': 'var(--up)',
+    background: 'var(--up-soft)',
+    boxShadow: 'inset 0 2px 0 var(--up)',
+  },
+  '& .day.calm': {
+    '--tone': 'var(--ink-3)',
+    background: 'var(--panel)',
+  },
+  '& .day:hover': { background: 'var(--panel-2)' },
+  '& .day.snow:hover': { background: 'var(--route-soft)' },
+  '& .day .name': {
+    fontWeight: 600,
+    fontSize: '13px',
+    lineHeight: 1.2,
+    color: 'var(--ink)',
+  },
+  '& .day .date': {
+    fontFamily: 'var(--font-mono)',
+    color: 'var(--ink-3)',
+    fontSize: '10.5px',
+    letterSpacing: '0.02em',
+  },
+  '& .day .icon': { color: 'var(--ink-2)', margin: '5px 0 2px' },
+  '& .day.snow .icon': { color: 'var(--up)' },
   '& .day .amount': {
     fontFamily: 'var(--font-cond)',
     fontWeight: 600,
-    fontSize: '32px',
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
+    fontSize: '34px',
+    lineHeight: 0.96,
+    letterSpacing: '-0.025em',
     color: 'var(--tone)',
   },
-  '& .day .amount small': { fontSize: '12px', color: 'var(--ink-3)', marginLeft: '2px', letterSpacing: 0 },
+  '& .day.calm .amount': { color: 'var(--ink-3)', fontWeight: 500 },
+  '& .day .amount small': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '10.5px',
+    color: 'var(--ink-3)',
+    marginLeft: '2px',
+    letterSpacing: 0,
+    fontWeight: 400,
+  },
+  '& .day .bar': {
+    width: '100%',
+    maxWidth: '56px',
+    height: '3px',
+    background: 'var(--rule-2)',
+    marginTop: '2px',
+    overflow: 'hidden',
+  },
+  '& .day .bar i': {
+    display: 'block',
+    height: '100%',
+    background: 'var(--up)',
+  },
   '& .delta': {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '3px',
-    fontSize: '12px',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
     fontWeight: 600,
     minHeight: '16px',
+    marginTop: '2px',
   },
   '& .delta svg': { flexShrink: 0 },
-  '& .delta.flat': { color: 'var(--ink-3)', fontWeight: 500 },
+  '& .delta.up': { color: 'var(--up)' },
+  '& .delta.down': { color: 'var(--down)' },
+  '& .delta.flat': { color: 'var(--ink-3)', fontWeight: 400 },
   '& .spark': { height: '18px', marginTop: '2px', display: 'flex', alignItems: 'center' },
-  '& .fl': { color: 'var(--ink-2)', fontSize: '12px', marginTop: '2px' },
+  '& .fl': {
+    fontFamily: 'var(--font-mono)',
+    color: 'var(--ink-2)',
+    fontSize: '10.5px',
+    marginTop: '3px',
+    letterSpacing: '0.01em',
+  },
   '& .fl small': { display: 'none' },
   '& .profile': {
     display: 'grid',
@@ -118,13 +174,14 @@ const stripStyle = css({
     position: 'relative',
     height: `${PLOT_H}px`,
     borderRight: '1px solid var(--rule)',
-    fontSize: '11px',
-    color: 'var(--ink-2)',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '10px',
+    color: 'var(--ink-3)',
     overflow: 'hidden',
   },
   '& .profile .labels span': {
     position: 'absolute',
-    left: '8px',
+    left: '6px',
     right: '8px',
     textAlign: 'right',
     transform: 'translateY(-50%)',
@@ -133,44 +190,47 @@ const stripStyle = css({
     textOverflow: 'clip',
     lineHeight: 1,
   },
-  '& .profile .labels span b': { color: 'var(--ink)', fontWeight: 600, marginRight: '3px' },
+  '& .profile .labels span b': { color: 'var(--ink-2)', fontWeight: 600, marginRight: '4px' },
   '& .profile svg': { width: '100%', height: `${PLOT_H}px`, display: 'block' },
-  '& .caption': {
+  '& .foot-bar': {
     display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: '12px',
-    padding: '8px 12px 10px',
-    borderTop: '1px solid var(--rule-2)',
+    gap: '8px 20px',
+    padding: '9px 14px 10px',
+    borderTop: '1px solid var(--rule)',
+    fontFamily: 'var(--font-mono)',
     color: 'var(--ink-2)',
-    fontSize: '12px',
+    fontSize: '11px',
+  },
+  '& .profile-note': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
+  '& .profile-note i': {
+    display: 'inline-block',
+    width: '12px',
+    height: '10px',
+    background: 'repeating-linear-gradient(45deg, var(--route) 0 1px, var(--route-soft) 1px 4px)',
+    border: '1px solid var(--route)',
   },
   '& .elevations': {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'baseline',
     gap: '4px 14px',
-    padding: '8px 12px 10px',
-    borderTop: '1px solid var(--rule-2)',
-    color: 'var(--ink-2)',
-    fontSize: '12px',
   },
-  '& .elevations .key': { color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '11px', marginRight: '2px' },
-  '& .elevations b': { color: 'var(--ink)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' },
-  '& .elevations small': { fontSize: '11px', color: 'var(--ink-3)', marginLeft: '1px' },
-  '& .caption i': {
-    display: 'inline-block',
-    width: '10px',
-    height: '10px',
-    background: 'var(--route-soft)',
-    border: '1px solid var(--route)',
-    verticalAlign: '-1px',
-    marginRight: '5px',
+  '& .elevations .key': {
+    color: 'var(--ink-3)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.07em',
+    fontSize: '10px',
   },
+  '& .elevations b': { color: 'var(--ink)', fontWeight: 600 },
+  '& .elevations small': { fontSize: '10px', color: 'var(--ink-3)', marginLeft: '1px' },
   // Phones: one row per period, nothing to scroll sideways. The freezing level is read
   // against the lifts in words, since the profile chart needs the width.
   '@media (max-width: 720px)': {
     '& .days': { display: 'block' },
-    '& .days .gutter, & .profile, & .caption': { display: 'none' },
+    '& .days .gutter, & .profile, & .profile-note': { display: 'none' },
     '& .day': {
       width: '100%',
       display: 'grid',
@@ -180,34 +240,36 @@ const stripStyle = css({
       columnGap: '10px',
       rowGap: '0',
       textAlign: 'left',
-      padding: '8px 14px 8px 16px',
+      padding: '9px 14px 9px 16px',
       borderRight: 0,
       borderBottom: '1px solid var(--rule-2)',
-      boxShadow: 'inset 3px 0 0 var(--tone)',
     },
+    '& .day.snow': { boxShadow: 'inset 3px 0 0 var(--up)' },
+    '& .day.calm': { boxShadow: 'none' },
+    '& .day .bar': { display: 'none' },
     '& .day:last-child': { borderBottom: 0 },
     '& .day .name': { gridArea: 'name', alignSelf: 'end' },
     '& .day .date': { gridArea: 'date', alignSelf: 'start' },
     '& .day .icon': { gridArea: 'icon', margin: 0 },
     '& .day .amount': { gridArea: 'amount', fontSize: '28px' },
-    '& .delta': { gridArea: 'delta', alignSelf: 'end', minHeight: 0 },
+    '& .delta': { gridArea: 'delta', alignSelf: 'end', minHeight: 0, marginTop: 0 },
     '& .spark': { gridArea: 'spark', alignSelf: 'start', marginTop: 0, height: '16px' },
     '& .fl': { gridArea: 'fl', marginTop: 0, textAlign: 'right', lineHeight: 1.25 },
-    '& .fl small': { display: 'block', color: 'var(--ink-3)', fontSize: '11px' },
+    '& .fl small': { display: 'block', color: 'var(--ink-3)', fontSize: '10px' },
   },
 })
 
 // The day detail opens as a modal so the page never has to scroll to it.
 const dialogStyle = css({
   padding: 0,
-  border: '1px solid var(--rule)',
+  border: '1px solid var(--rule-strong)',
   borderRadius: 'var(--radius-m)',
   background: 'var(--panel)',
   color: 'var(--ink)',
   width: 'min(94vw, 860px)',
   maxHeight: '90vh',
   overflow: 'auto',
-  boxShadow: '0 24px 64px rgb(0 0 0 / 0.35)',
+  boxShadow: '0 24px 64px rgb(0 0 0 / 0.42)',
   '&::backdrop': { background: 'var(--scrim)', backdropFilter: 'blur(2px)' },
   '@media (max-width: 720px)': {
     // A sheet from the bottom edge on phones.
@@ -221,18 +283,20 @@ const dialogStyle = css({
 })
 
 const detailStyle = css({
-  padding: '16px 20px 20px',
+  padding: '18px 22px 22px',
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr)',
-  gap: '16px 32px',
+  gap: '18px 32px',
   '& header': {
     gridColumn: '1 / -1',
     display: 'flex',
     alignItems: 'baseline',
     gap: '12px',
+    paddingBottom: '12px',
+    borderBottom: '1px solid var(--rule)',
   },
-  '& header h3': { fontSize: '19px', fontWeight: 600 },
-  '& header .date': { color: 'var(--ink-2)' },
+  '& header h3': { fontFamily: 'var(--font-serif)', fontSize: '24px', fontWeight: 400 },
+  '& header .date': { fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--ink-2)' },
   '& header button': {
     marginLeft: 'auto',
     appearance: 'none',
@@ -251,21 +315,31 @@ const detailStyle = css({
     margin: 0,
     display: 'grid',
     gridTemplateColumns: 'auto 1fr',
-    gap: '6px 16px',
+    gap: '8px 16px',
     alignContent: 'start',
   },
-  '& dt': { color: 'var(--ink-2)' },
+  '& dt': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    color: 'var(--ink-3)',
+    paddingTop: '2px',
+  },
   '& dd': { margin: 0, fontWeight: 600 },
-  '& dd.desc': { fontWeight: 400, color: 'var(--ink)', textWrap: 'pretty' },
-  '& table': { width: '100%', fontSize: '13px' },
+  '& dd.desc': { fontFamily: 'var(--font-serif)', fontSize: '15px', fontWeight: 400, color: 'var(--ink)', lineHeight: 1.5, textWrap: 'pretty' },
+  '& table': { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' },
   '& th': {
     textAlign: 'left',
     fontWeight: 500,
-    color: 'var(--ink-2)',
+    fontSize: '10.5px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    color: 'var(--ink-3)',
     padding: '4px 8px 6px 0',
     borderBottom: '1px solid var(--rule-strong)',
   },
-  '& td': { padding: '5px 8px 5px 0', borderBottom: '1px solid var(--rule-2)' },
+  '& td': { padding: '6px 8px 6px 0', borderBottom: '1px solid var(--rule-2)' },
   '& td.n, & th.n': { textAlign: 'right', paddingRight: 0 },
   '& .big-spark': { margin: '4px 0 12px', color: 'var(--ink)' },
   '& .empty': { color: 'var(--ink-2)' },
@@ -296,8 +370,10 @@ export const ForecastStrip = clientEntry(
     return () => {
       let { days } = handle.props
       let n = Math.max(days.length, 1)
+      let maxSnow = Math.max(...days.map((d) => d.amount || 0), 10)
       let colW = 1000 / n
       let open = selected != null ? days[selected] : undefined
+      let hatchId = `${handle.id}-fl-hatch`
 
       return (
         <section class="panel" aria-labelledby="forecast-heading" mix={stripStyle} style={{ '--cols': n }}>
@@ -307,12 +383,16 @@ export const ForecastStrip = clientEntry(
           <div class="scroller">
             <div class="days">
               <div class="gutter" aria-hidden="true">
-                Alpine
+                <span>Period</span>
+                <span>Snowfall</span>
+                <span>Revisions</span>
+                <span>Freezing</span>
               </div>
               {days.map((d, i) => {
                 let trend = trendOf(d.history)
                 let kind = weatherKind(d.description, d.amount)
                 let cls = ['day', d.amount > 0 ? 'snow' : 'calm'].join(' ')
+                let barPct = d.amount > 0 ? Math.max(12, Math.round((d.amount / maxSnow) * 100)) : 0
                 return (
                   <button
                     key={`${d.actualDate ?? ''}:${d.day}:${i}`}
@@ -324,11 +404,14 @@ export const ForecastStrip = clientEntry(
                     <span class="name">{d.day}</span>
                     <span class="date">{d.actualDate ? formatShortDate(d.actualDate) : ''}</span>
                     <span class="icon">
-                      <WeatherIcon kind={kind} size={22} />
+                      <WeatherIcon kind={kind} size={20} />
                     </span>
                     <span class="amount">
                       {d.amount}
                       <small>cm</small>
+                    </span>
+                    <span class="bar" aria-hidden="true">
+                      <i style={{ width: `${barPct}%` }}></i>
                     </span>
                     <span
                       class={`delta ${trend.direction}`}
@@ -364,6 +447,11 @@ export const ForecastStrip = clientEntry(
                 ))}
               </div>
               <svg viewBox={`0 0 1000 ${PLOT_H}`} preserveAspectRatio="none">
+                <defs>
+                  <pattern id={hatchId} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="8" stroke="var(--route)" stroke-width="1" stroke-opacity="0.22" />
+                  </pattern>
+                </defs>
                 {days.map((d, i) => {
                   if (d.freezingLevel == null) {
                     // No freezing level reported: a dashed tick at the base so the column is not mistaken for "very high".
@@ -387,6 +475,7 @@ export const ForecastStrip = clientEntry(
                   return (
                     <g key={`shade-${i}`}>
                       <rect x={x} y={0} width={colW} height={y} fill="var(--route-soft)" />
+                      <rect x={x} y={0} width={colW} height={y} fill={`url(#${hatchId})`} />
                       <line
                         x1={x + 4}
                         x2={x + colW - 4}
@@ -409,6 +498,7 @@ export const ForecastStrip = clientEntry(
                     stroke={e.label === 'Stoke' || e.label === 'Village' ? 'var(--rule)' : 'var(--ink-3)'}
                     stroke-dasharray={e.label === 'Stoke' || e.label === 'Village' ? undefined : '2 4'}
                     stroke-width="1"
+                    stroke-opacity={e.label === 'Stoke' || e.label === 'Village' ? 0.9 : 0.45}
                     vector-effect="non-scaling-stroke"
                   />
                 ))}
@@ -429,19 +519,19 @@ export const ForecastStrip = clientEntry(
               </svg>
             </div>
           </div>
-          <div class="caption">
+          <div class="foot-bar">
             <span class="profile-note">
               <i></i>Snowing above the freezing level
             </span>
-          </div>
-          <div class="elevations">
-            <span class="key">Elevations</span>
-            {LEGEND.map((e) => (
-              <span key={e.label}>
-                <b>{e.m}</b>
-                <small>m</small> {e.label}
-              </span>
-            ))}
+            <div class="elevations">
+              <span class="key">Datum</span>
+              {LEGEND.map((e) => (
+                <span key={e.label}>
+                  <b>{e.m}</b>
+                  <small>m</small> {e.label}
+                </span>
+              ))}
+            </div>
           </div>
           <dialog
             mix={[
@@ -471,13 +561,13 @@ export const ForecastStrip = clientEntry(
                 <dl>
                   <dt>Forecast</dt>
                   <dd>{open.amount} cm</dd>
-                  <dt>Since first forecast</dt>
+                  <dt>Revisions</dt>
                   <dd>
                     {open.history.length > 1
-                      ? `${signed(trendOf(open.history).change)} cm over ${open.history.length} revisions`
+                      ? `${signed(trendOf(open.history).change)} cm over ${open.history.length} updates`
                       : 'No revisions yet'}
                   </dd>
-                  <dt>Freezing level</dt>
+                  <dt>Freezing</dt>
                   <dd>{freezingLabel(open.freezingLevel)?.replace('Freezing ', '') ?? '–'}</dd>
                   {open.description ? (
                     <>

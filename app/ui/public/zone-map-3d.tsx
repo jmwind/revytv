@@ -1,13 +1,10 @@
-import * as THREE from 'three'
+import type * as THREE from './terrain-three.ts'
 import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { RESORT_LIFTS, SKI_RUNS, TERRAIN_BBOX, ZONE_COORDS } from './mackenzie-terrain.ts'
-import {
-  createMountain, flight, latLonToXZ, loadMountain, MIN_ZOOM_DIST,
-  mountainLens, overview, panView, wheelZoom, zoomView,
-} from './mountain-scene.ts'
-import { projectStop, STOPS, TOUR_MS, tourStops, type TourHighlight } from './run-tour.ts'
+import { SKI_RUNS, TERRAIN_BBOX, ZONE_COORDS } from './mackenzie-terrain.ts'
+import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
+import type { TourHighlight } from './run-tour.ts'
 import { ChevronRight } from './icons.tsx'
 
 export interface ZoneItem {
@@ -71,10 +68,10 @@ const style = css({
     background: 'var(--panel-2)',
   },
   '& .preview': {
-    position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview.webp) center / cover',
+    position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview-lite.webp) center / cover',
     display: 'grid', placeItems: 'center',
   },
-  '& .preview span': {
+  '& .preview span, & .preview button': {
     fontFamily: 'var(--font-mono)', fontSize: '11px', padding: '6px 10px',
     background: 'var(--panel)', color: 'var(--ink)',
   },
@@ -394,14 +391,12 @@ const style = css({
   },
   '& .legend .open i': { background: 'var(--up)', '--tone': 'var(--up)' },
   '& .legend .closed i': { '--tone': 'var(--down)' },
-  '& .legend .lift-key': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
-  '& .legend .lift-key em': {
-    display: 'inline-block',
-    width: '16px',
-    height: '4px',
-    borderRadius: '2px',
-    background: '#ef4426',
+  '& .lift-motion': {
+    display: 'inline-flex', alignItems: 'center', gap: '6px',
+    padding: '2px 0', border: 0, font: 'inherit', color: 'var(--ink-2)',
+    cursor: 'pointer', background: 'transparent',
   },
+  '& .lift-motion svg, & .lift-motion:hover': { color: 'var(--route)' },
   '& .legend .sky-key': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
   '& .legend .sky-key em': {
     display: 'inline-block',
@@ -519,6 +514,7 @@ function nearestRun(x: number, z: number) {
 }
 
 function buildTrailMapTexture(
+  THREE: typeof import('./terrain-three.ts'),
   isDark: boolean,
   layer: TrailLayer,
   grooming: GroomingLayerData | null,
@@ -603,7 +599,7 @@ function tourOverlay(mark: NonNullable<TourHighlight>, { w, h }: { w: number; h:
   let { stop, opacity, path, fill, anchor, head } = mark
   let zone = zones.find(z => z.name === stop.name)
   let left = stop.index === 0 || stop.index === 3 || stop.index === 4 || stop.index === 5
-  let labelX = THREE.MathUtils.clamp(anchor.x + (left ? -1 : 1) * Math.min(145, w * 0.29), 84, w - 84)
+  let labelX = Math.max(84, Math.min(w - 84, anchor.x + (left ? -1 : 1) * Math.min(145, w * 0.29)))
   let labelY = Math.max(w < 365 ? 105 : 80, anchor.y - 49)
   return (
     <div class="pins" style={{ opacity }}>
@@ -619,7 +615,7 @@ function tourOverlay(mark: NonNullable<TourHighlight>, { w, h }: { w: number; h:
         </g>
       </svg>
       <div class="tour-label" style={{ left: labelX + 'px', top: labelY + 'px', zIndex: 3 }}>
-        <small>{stop.index + 1}/{STOPS.length} · {stop.area}</small>
+        <small>{stop.index + 1}/{mark.total} · {stop.area}</small>
         <b>{stop.name}</b>
         {zone ? <span>Zone · {zone.label}</span> : null}
       </div>
@@ -636,12 +632,16 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let resetView: (() => void) | null = null
   let flying = false
   let paused = false
+  let liftMotion = false
+  let toggleLiftMotion: (() => void) | null = null
   let tourTime = 0
   let highlight: TourHighlight = null
   let pauseTour: (() => void) | null = null
   let fly: (() => void) | null = null
   let loading = true
   let unavailable = false
+  let retry: (() => void) | null = null
+  let slopeState: 'idle' | 'loading' | 'error' = 'idle'
   let layer: TrailLayer = 'none'
   let selected = ''
   let isFullscreen = false
@@ -657,24 +657,48 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   handle.queueTask(() => {
     if (handle.signal.aborted || !stageEl || !canvasEl) return
 
+    let mobile = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches
+    let network = (navigator as Navigator & { connection?: Network }).connection
+    let lite = useLiteTerrain(mobile, network)
     function failed() {
       if (handle.signal.aborted) return
       unavailable = true
       loading = false
       handle.update()
     }
-    let start = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return
-      start.disconnect()
-      loadMountain(handle.signal).then(init).catch((error) => {
+
+    // Start the small terrain requests alongside the renderer, and only
+    // once the visitor approaches the map. Keep the preview on failure.
+    async function prepare() {
+      return Promise.all([
+        loadMountain(handle.signal, lite), import('./terrain-three.ts'),
+        import('./mountain-scene.ts'), import('./mountain-lifts.ts'), import('./run-tour.ts'),
+      ])
+    }
+    function load() {
+      prepare().then(init).catch((error) => {
         if (!handle.signal.aborted) console.warn('Terrain unavailable', error)
         failed()
       })
-    }, { rootMargin: '640px' })
+    }
+    retry = () => {
+      unavailable = false
+      loading = true
+      lite = true
+      handle.update()
+      load()
+    }
+    let start = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return
+      start.disconnect()
+      load()
+    }, { rootMargin: lite ? '160px' : '640px' })
     start.observe(stageEl)
     handle.signal.addEventListener('abort', () => start.disconnect())
 
-    function init(data: Awaited<ReturnType<typeof loadMountain>>) {
+    function init([data, THREE, mountain, { createLifts }, tourModule]: Awaited<ReturnType<typeof prepare>>) {
+      let { createMountain, flight, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
+      let { projectStop, TOUR_MS, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
       loading = false
       let { grid } = data
@@ -682,63 +706,25 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let renderer: THREE.WebGLRenderer
       try {
-        renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true, powerPreference: 'high-performance' })
+        renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true, powerPreference: lite ? 'low-power' : 'high-performance' })
       } catch {
         failed()
         return
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.25 : 2))
 
       let scene = new THREE.Scene()
       let camera = new THREE.PerspectiveCamera(34, 2, 0.03, 60)
 
       let { grooming } = handle.props
 
-      let trailTex = buildTrailMapTexture(isDark, layer, grooming, selected)
-      let terrain = createMountain(data, trailTex)
+      let trailTex = buildTrailMapTexture(THREE, isDark, layer, grooming, selected)
+      let slopeTex: THREE.Texture | undefined
+      let lifts = createLifts(grid, lite)
+      lifts.castShadows(renderer)
+      let terrain = createMountain(data, trailTex, lifts)
       let terrainMesh = terrain.mountain
-      let lifts = new THREE.Group()
-      lifts.visible = false
-      scene.add(terrain.sky, terrainMesh, terrain.region, lifts)
-
-      let liftMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ef4426') })
-      let liftHaloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#1a1d24') })
-      let liftMeshes: THREE.Mesh[] = []
-      let terminalGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.06, 10)
-
-      for (let lift of RESORT_LIFTS) {
-        let pts: THREE.Vector3[] = []
-        for (let s = 0; s < lift.points.length - 1; s++) {
-          let [lat0, lon0] = lift.points[s]!
-          let [lat1, lon1] = lift.points[s + 1]!
-          let steps = 72
-          for (let k = s === 0 ? 0 : 1; k <= steps; k++) {
-            let t = k / steps
-            let lat = lat0 + (lat1 - lat0) * t
-            let lon = lon0 + (lon1 - lon0) * t
-            let [x, z] = latLonToXZ(lat, lon)
-            let y = grid.height(x, z) + 0.035
-            pts.push(new THREE.Vector3(x, y, z))
-          }
-        }
-        let curve = new THREE.CatmullRomCurve3(pts)
-        let radius = lift.kind === 'gondola' ? 0.010 : 0.008
-        let tubeGeo = new THREE.TubeGeometry(curve, pts.length * 2, radius, 6, false)
-        let tubeMesh = new THREE.Mesh(tubeGeo, liftMat)
-        lifts.add(tubeMesh)
-        liftMeshes.push(tubeMesh)
-
-        // Top & bottom lift terminal markers
-        for (let endPt of [pts[0]!, pts[pts.length - 1]!]) {
-          let post = new THREE.Mesh(terminalGeo, liftHaloMat)
-          post.position.set(endPt.x, endPt.y - 0.01, endPt.z)
-          lifts.add(post)
-          let cap = new THREE.Mesh(terminalGeo, liftMat)
-          cap.scale.set(0.72, 0.45, 0.72)
-          cap.position.set(endPt.x, endPt.y + 0.035, endPt.z)
-          lifts.add(cap)
-        }
-      }
+      scene.add(terrain.sky, terrainMesh, terrain.region, lifts.group)
 
       let zoneWorldPoints = new Map<string, THREE.Vector3>()
       for (let [name, coord] of Object.entries(ZONE_COORDS)) {
@@ -770,14 +756,33 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
-          let nextTex = buildTrailMapTexture(isDark, layer, grooming, selected)
-          terrain.uniforms.uOverlay.value = nextTex
+          let nextTex = buildTrailMapTexture(THREE, isDark, layer, grooming, selected)
           trailTex.dispose()
           trailTex = nextTex
         }
+        terrain.uniforms.uOverlay.value = layer === 'slope' && slopeTex ? slopeTex : trailTex
         needsRender = true
         scheduleFrame()
         handle.update()
+      }
+
+      // Use the original lidar resolution for slope colours even on the
+      // coarse mesh. Only pay for the extra texture when the layer is used.
+      async function loadSlope() {
+        if (slopeTex || slopeState === 'loading') return
+        slopeState = 'loading'
+        let image = new Image()
+        image.src = '/terrain/slope-bands.webp'
+        try {
+          await image.decode()
+          if (handle.signal.aborted) return
+          slopeTex = new THREE.Texture(image)
+          slopeTex.needsUpdate = true
+          slopeState = 'idle'
+        } catch {
+          slopeState = 'error'
+        }
+        if (!handle.signal.aborted && layer === 'slope') refreshLayer(false)
       }
 
       selectRunFn = (label) => {
@@ -790,10 +795,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let repaintTrails = usesRunReport(layer) || usesRunReport(mode)
         layer = mode
         selected = ''
-        // Neutral lift lines keep the red closure markings distinct.
-        liftMat.color.set(layer === 'status' ? resolveColor('var(--ink-2)') : '#ef4426')
-        terrain.uniforms.uSlope.value = layer === 'slope'
-        lifts.visible = layer === 'zones' || usesRunReport(layer)
+        terrain.uniforms.uSlope.value = layer === 'slope' && !lite
+        if (layer === 'slope' && lite) void loadSlope()
         refreshLayer(repaintTrails)
       }
 
@@ -988,6 +991,24 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         handle.update()
       }
 
+      let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+      let liftTime = 0
+      let lastLiftFrame = 0
+      liftMotion = !reducedMotion.matches
+      function syncMotion() {
+        liftMotion = !reducedMotion.matches
+        lastLiftFrame = 0
+        scheduleFrame()
+        handle.update()
+      }
+      reducedMotion.addEventListener('change', syncMotion)
+      toggleLiftMotion = () => {
+        liftMotion = !liftMotion
+        lastLiftFrame = 0
+        scheduleFrame()
+        handle.update()
+      }
+
       function renderFrame(now: number) {
         animFrame = 0
         if (!visible) return
@@ -1015,14 +1036,24 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           needsRender = true
         }
 
+        // Limit idle lift updates to 12 fps on phones and 20 on desktop. Only recompute the camera and
+        // DOM labels when the view itself changes, including during a tour.
+        let animate = liftMotion
+        let advance = animate && (needsRender || now - lastLiftFrame >= (lite ? 80 : 49))
+        if (advance) {
+          if (lastLiftFrame) liftTime += Math.min(100, now - lastLiftFrame) / 1000
+          lastLiftFrame = now
+          lifts.update(liftTime)
+          lifts.castShadows(renderer)
+        }
+        if (needsRender) updateCamera()
+        if (needsRender || advance) renderer.render(scene, camera)
         if (needsRender) {
           needsRender = false
-          updateCamera()
-          renderer.render(scene, camera)
           projectOverlay()
         }
 
-        if ((tour && !paused) || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
+        if (animate || (tour && !paused) || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
           scheduleFrame()
         }
       }
@@ -1166,6 +1197,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let intersection = new IntersectionObserver((entries) => {
         visible = entries.some((entry) => entry.isIntersecting)
+        lastLiftFrame = 0
         if (visible) {
           needsRender = true
           scheduleFrame()
@@ -1176,7 +1208,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let scheme = window.matchMedia('(prefers-color-scheme: dark)')
       let onScheme = () => {
         isDark = scheme.matches
-        if (layer === 'status') liftMat.color.set(resolveColor('var(--ink-2)'))
         refreshLayer(usesRunReport(layer))
       }
       scheme.addEventListener('change', onScheme)
@@ -1201,10 +1232,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         scheme.removeEventListener('change', onScheme)
         terrain.dispose()
         trailTex.dispose()
-        liftMat.dispose()
-        liftHaloMat.dispose()
-        terminalGeo.dispose()
-        for (let m of liftMeshes) m.geometry.dispose()
+        slopeTex?.dispose()
+        lifts.dispose()
+        reducedMotion.removeEventListener('change', syncMotion)
         renderer.dispose()
       })
     }
@@ -1289,7 +1319,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           </div>
 
           {loading || unavailable ? (
-            <div class="preview"><span>{unavailable ? '3D unavailable · Satellite view' : 'Loading terrain…'}</span></div>
+            <div class="preview">
+              {unavailable ? (
+                <button type="button" mix={on('click', () => retry?.())}>Retry 3D map</button>
+              ) : <span>Loading terrain…</span>}
+            </div>
           ) : null}
           <svg class="compass" width="44" height="44" viewBox="0 0 44 44" aria-label="North" mix={ref((node) => (compassEl = node))}>
             <text x="22" y="11" font-size="10" fill="currentColor" text-anchor="middle">N</text>
@@ -1412,14 +1446,27 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               </span>
             </>
           ) : null}
-          {showZones || usesRunReport(layer) ? (
-            <span class="lift-key">
-              <em style={statusMode ? { background: 'var(--ink-2)' } : undefined}></em>Lifts
-            </span>
+          {!loading && !unavailable ? (
+            <button
+              type="button"
+              class="lift-motion"
+              aria-label={liftMotion ? 'Pause lift animation' : 'Play lift animation'}
+              title="Simulated lift movement · Check the resort report for operating status"
+              mix={on('click', () => toggleLiftMotion?.())}
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d={liftMotion ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2 1v10l9-5z'} />
+              </svg>
+              Simulated lifts
+            </button>
           ) : null}
           {flying ? <span>Approximate run locations · Check resort openings before skiing</span>
             : layer === 'none' ? <span>Mt. Mackenzie · Winter imagery · 7 Feb 2025</span> : null}
-          {layer === 'slope' ? <span>Approximate ground slope · 30° yellow · 35° orange · 40° red · 45°+ purple</span> : null}
+          {layer === 'slope' ? (
+            <span>{slopeState === 'loading' ? 'Loading slope bands…'
+              : slopeState === 'error' ? 'Slope bands unavailable · Reselect to retry'
+              : 'Approximate ground slope · 30° yellow · 35° orange · 40° red · 45°+ purple'}</span>
+          ) : null}
           {!grooming ? <span>Run status unavailable</span> : null}
           {layer === 'groomed' ? (
             <span class="groom-key">

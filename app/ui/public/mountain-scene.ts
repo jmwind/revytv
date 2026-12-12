@@ -1,98 +1,8 @@
-import * as THREE from 'three'
+import * as THREE from './terrain-three.ts'
 
-import { TERRAIN_BBOX } from './mackenzie-terrain.ts'
+import { DEPTH, EXTENT, RELIEF, WIDTH, type loadMountain } from './terrain-data.ts'
 
-// Kilometres, with north along -Z. See scripts/terrain for the georeferencing.
-export const WIDTH = 7.998
-export const DEPTH = 7.787
-const RELIEF = 1.12
-const REGION = 320
-const RESORT = 512
-const EXTENT = 5
-
-export function latLonToXZ(lat: number, lon: number): [number, number] {
-  let u = (lon - TERRAIN_BBOX.west) / (TERRAIN_BBOX.east - TERRAIN_BBOX.west)
-  let v = (TERRAIN_BBOX.north - lat) / (TERRAIN_BBOX.north - TERRAIN_BBOX.south)
-  return [(u - 0.5) * WIDTH, (v - 0.5) * DEPTH]
-}
-
-export function decodeHeights(bytes: ArrayBuffer) {
-  let data = new DataView(bytes)
-  let index = 0
-  function decode(cells: number) {
-    let heights = new Float32Array((cells + 1) ** 2)
-    let metres = 0
-    for (let i = 0; i < heights.length; i++) {
-      if (i % (cells + 1) === 0) metres = 0
-      metres += data.getInt16(index, true)
-      index += 2
-      heights[i] = (metres - 440) * RELIEF / 1000
-    }
-    return heights
-  }
-  let region = decode(REGION)
-  let resort = decode(RESORT)
-  function height(x: number, z: number, outer = false) {
-    let local = !outer && Math.abs(x) <= WIDTH/2 && Math.abs(z) <= DEPTH/2
-    let grid = local ? resort : region
-    let size = local ? RESORT : REGION
-    let scale = local ? 1 : EXTENT
-    let u = THREE.MathUtils.clamp(0.5 + x / (WIDTH * scale), 0, 1) * size
-    let v = THREE.MathUtils.clamp(0.5 + z / (DEPTH * scale), 0, 1) * size
-    let col = Math.min(size - 1, Math.floor(u))
-    let row = Math.min(size - 1, Math.floor(v))
-    let a = row * (size + 1) + col
-    let b = a + size + 1
-    return THREE.MathUtils.lerp(
-      THREE.MathUtils.lerp(grid[a]!, grid[a+1]!, u - col),
-      THREE.MathUtils.lerp(grid[b]!, grid[b+1]!, u - col),
-      v - row,
-    )
-  }
-  // Keep the shared edge exactly on the coarse mesh, even after quantization.
-  for (let i = 0; i <= RESORT; i++) {
-    let t = i / RESORT - 0.5
-    for (let side of [0, 1]) {
-      resort[side * RESORT * (RESORT+1) + i] = height(t * WIDTH, (side-0.5) * DEPTH, true)
-      resort[i * (RESORT+1) + side * RESORT] = height((side-0.5) * WIDTH, t * DEPTH, true)
-    }
-  }
-  // Fast terrain line of sight for labels. Avoid raycasting the entire mesh
-  // for each label on every frame of an orbit.
-  function hidden(from: THREE.Vector3, to: THREE.Vector3) {
-    let steps = Math.ceil(from.distanceTo(to) / 0.012)
-    for (let i = 1; i < steps; i++) {
-      let t = i / steps
-      let x = from.x + (to.x - from.x) * t
-      let z = from.z + (to.z - from.z) * t
-      if (height(x,z) > from.y + (to.y - from.y) * t + 0.012) return true
-    }
-    return false
-  }
-  return { region, resort, height, hidden }
-}
-
-async function loadHeights(signal: AbortSignal) {
-  let response = await fetch('/terrain/mackenzie.bin', { signal })
-  if (!response.ok || !response.body) throw new Error('Missing terrain data')
-  let stream = response.body.pipeThrough(new DecompressionStream('gzip'))
-  return decodeHeights(await new Response(stream).arrayBuffer())
-}
-
-export async function loadMountain(signal: AbortSignal) {
-  async function photo(name: string) {
-    let image = new Image()
-    image.src = '/terrain/' + name + '.webp'
-    await image.decode()
-    return image
-  }
-  let name = window.matchMedia('(max-width: 720px)').matches ? 'mackenzie-mobile' : 'mackenzie'
-  let [grid, local, valley] = await Promise.all([loadHeights(signal), photo(name), photo('selkirks')])
-  return { grid, local, valley }
-}
-
-function geometry(heights: Float32Array, outer: boolean) {
-  let size = outer ? REGION : RESORT
+export function terrainGeometry(heights: Float32Array, size: number, outer: boolean) {
   let scale = outer ? EXTENT : 1
   let geo = new THREE.PlaneGeometry(WIDTH * scale, DEPTH * scale, size, size)
   geo.rotateX(-Math.PI/2)
@@ -101,7 +11,7 @@ function geometry(heights: Float32Array, outer: boolean) {
   if (outer) {
     // Leave an opening for the much denser resort grid.
     let indices = geo.getIndex()!.array
-    let margin = (REGION - REGION/EXTENT) / 2
+    let margin = (size - size/EXTENT) / 2
     let end = 0
     for (let i = 0; i < size*size; i++) {
       let x = i % size, y = Math.floor(i / size)
@@ -176,10 +86,13 @@ function createSky() {
   return sky
 }
 
-export function createMountain(data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture) {
+export function createMountain(
+  data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture,
+  lifts: { shadow: THREE.Texture; projection: THREE.Matrix4 },
+) {
   let texture = (image: HTMLImageElement) => {
     let t = new THREE.Texture(image)
-    t.anisotropy = 8
+    t.anisotropy = data.lite ? 2 : 8
     t.needsUpdate = true
     return t
   }
@@ -187,6 +100,7 @@ export function createMountain(data: Awaited<ReturnType<typeof loadMountain>>, o
   let valley = texture(data.valley)
   let uniforms = {
     uLocal: { value: local }, uValley: { value: valley }, uOverlay: { value: overlay },
+    uLiftShadow: { value: lifts.shadow }, uLightView: { value: lifts.projection },
     uSlope: { value: false }, uFocus: { value: 6.8 },
   }
   // All imagery and canvas overlays are already display-encoded. Blend them
@@ -194,17 +108,21 @@ export function createMountain(data: Awaited<ReturnType<typeof loadMountain>>, o
   let material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `
+      uniform mat4 uLightView;
+      varying vec2 vShadow;
       varying vec3 vPoint;
       varying vec3 vNormal;
       void main() {
         vPoint = position;
+        vShadow = (uLightView * vec4(position, 1.)).xy * .5 + .5;
         vNormal = normal;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
       ${skyLight}
-      uniform sampler2D uLocal, uValley, uOverlay;
+      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow;
+      varying vec2 vShadow;
       uniform bool uSlope;
       uniform float uFocus;
       varying vec3 vPoint;
@@ -217,6 +135,7 @@ export function createMountain(data: Awaited<ReturnType<typeof loadMountain>>, o
         if (edge < 0.5) {
           vec3 surface = texture2D(uLocal, uv).rgb;
           c = mix(surface, c, smoothstep(0.458, 0.5, edge));
+          c *= 1. - vec3(.32, .27, .21) * texture2D(uLiftShadow, vShadow).a;
           if (uSlope) {
             // Undo the presentation relief for the actual ground angle.
             float deg = degrees(atan(length(vNormal.xz) / ${RELIEF}, max(vNormal.y,0.001)));
@@ -239,8 +158,8 @@ export function createMountain(data: Awaited<ReturnType<typeof loadMountain>>, o
       }
     `,
   })
-  let mountain = new THREE.Mesh(geometry(data.grid.resort, false), material)
-  let region = new THREE.Mesh(geometry(data.grid.region, true), material)
+  let mountain = new THREE.Mesh(terrainGeometry(data.grid.resort, data.grid.resortCells, false), material)
+  let region = new THREE.Mesh(terrainGeometry(data.grid.region, data.grid.regionCells, true), material)
   let sky = createSky()
   function dispose() {
     sky.geometry.dispose()

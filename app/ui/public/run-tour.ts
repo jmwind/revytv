@@ -1,7 +1,7 @@
-import * as THREE from 'three'
+import * as THREE from './terrain-three.ts'
 
 import { SKI_RUNS } from './mackenzie-terrain.ts'
-import { latLonToXZ, type decodeHeights } from './mountain-scene.ts'
+import { latLonToXZ, type decodeHeights } from './terrain-data.ts'
 
 export const TOUR_MS = 48_000
 
@@ -82,7 +82,7 @@ export function projectStop(
     }
   }
   if (!anchor || !head) return null
-  return { stop, anchor, head, opacity, path, fill: stop.polygon && complete }
+  return { stop, total: stops.length, anchor, head, opacity, path, fill: stop.polygon && complete }
 }
 
 export type TourHighlight = ReturnType<typeof projectStop>

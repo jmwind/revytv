@@ -1,4 +1,5 @@
 import { createRouter, type RouterContext } from 'remix/router'
+import { compression } from 'remix/middleware/compression'
 import { render } from 'remix/middleware/render'
 import { staticFiles } from 'remix/middleware/static'
 
@@ -9,7 +10,16 @@ import { assets } from './assets.ts'
 import { routes } from './routes.ts'
 
 export const router = createRouter({
-  middleware: [staticFiles('./public', { index: false }), render({ assets })],
+  middleware: [
+    staticFiles('./public', {
+      index: false,
+      filter: path => path.startsWith('terrain/'),
+      cacheControl: 'public, max-age=604800',
+    }),
+    staticFiles('./public', { index: false }),
+    compression({ encodings: ['gzip'] }),
+    render({ assets }),
+  ],
 })
 
 export type AppContext = RouterContext<typeof router>

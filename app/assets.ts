@@ -1,15 +1,27 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { createAssetServer } from 'remix/assets'
 
 const rootDir = process.cwd()
 const nodeEnv = process.env.NODE_ENV ?? 'development'
 const isDevelopment = nodeEnv === 'development'
 const isProduction = nodeEnv === 'production'
+const threeBundle = new URL('./generated/terrain-three.js', import.meta.url)
 
 export const assets = createAssetServer({
   basePath: '/assets',
   rootDir,
   allowFiles: ['app/routes.ts', 'app/**/public/**'],
   allowPackages: ['remix', 'three'],
+  scripts: {
+    loaders: [(url, context, next) => {
+      // Keep Remix fingerprinting and import maps. Installs without lifecycle
+      // scripts can still use the original Three.js modules.
+      if (url.endsWith('/public/terrain-three.ts') && existsSync(threeBundle)) {
+        return { format: 'module', source: readFileSync(threeBundle, 'utf8'), shortCircuit: true }
+      }
+      return next(url, context)
+    }],
+  },
   denyFiles: ['app/**/*.test.*'],
   files: {
     extensions: ['.svg', '.png', '.jpg', '.woff2'],

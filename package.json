@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "esbuild app/ui/public/terrain-three.ts --bundle --format=esm --minify --target=es2022 --outfile=app/generated/terrain-three.js",
     "dev": "NODE_ENV=development node --watch --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "start": "NODE_ENV=production node --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "test": "NODE_ENV=test remix test",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@types/three": "^0.187.0",
     "@upstash/redis": "^1.36.1",
+    "esbuild": "0.27.7",
     "remix": "3.3.0",
     "three": "^0.187.0"
   },

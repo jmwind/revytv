@@ -1,19 +1,47 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
-import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
+import { Color, InstancedMesh, MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 
 import {
-  decodeHeights, DEPTH, flight, latLonToXZ, mountainLens, overview, panView, wheelZoom, WIDTH, zoomView,
+  flight, mountainLens, overview, panView, terrainGeometry, wheelZoom, zoomView,
 } from '../app/ui/public/mountain-scene.ts'
+import { decodeHeights, DEPTH, latLonToXZ, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
 import { LANDMARKS, RESORT_LIFTS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
+import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { projectStop, tourStops } from '../app/ui/public/run-tour.ts'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
 const grid = decodeHeights(Uint8Array.from(gunzipSync(packed)).buffer)
 
+const mobilePacked = readFileSync(new URL('../public/terrain/mackenzie-lite.bin', import.meta.url))
+const mobile = decodeHeights(Uint8Array.from(gunzipSync(mobilePacked)).buffer, true)
+
 describe('Mount Mackenzie terrain', () => {
+  it('selects the smaller mesh on phones without network hints and on slow connections', () => {
+    assert.equal(useLiteTerrain(true), true)
+    assert.equal(useLiteTerrain(true, { effectiveType: '4g' }), true)
+    assert.equal(useLiteTerrain(false, { downlink: 0.5, effectiveType: '4g' }), true)
+    assert.equal(useLiteTerrain(false, { saveData: true }), true)
+    assert.equal(useLiteTerrain(false, { effectiveType: '3g' }), true)
+    assert.equal(useLiteTerrain(false, { downlink: 8 }), false)
+  })
+
+  it('keeps mobile terrain under 150 KiB and 46,000 drawn triangles', () => {
+    let bytes = mobilePacked.length
+    for (let tile of ['mackenzie-lite', 'selkirks-lite', 'preview-lite']) {
+      bytes += statSync(new URL(`../public/terrain/${tile}.webp`, import.meta.url)).size
+    }
+    assert.ok(bytes < 150 * 1024)
+    let local = terrainGeometry(mobile.resort, mobile.resortCells, false)
+    let region = terrainGeometry(mobile.region, mobile.regionCells, true)
+    assert.equal((local.index!.count + region.drawRange.count) / 3, 45056)
+    local.dispose()
+    region.dispose()
+    assert.throws(() => decodeHeights(new ArrayBuffer(12), true), /grid size/)
+  })
+
   it('aligns the winter pass with the resort. North is negative Z', () => {
     let { north, west, south, east } = TERRAIN_BBOX
     assert.deepEqual(latLonToXZ(north, west), [-WIDTH / 2, -DEPTH / 2])
@@ -25,14 +53,16 @@ describe('Mount Mackenzie terrain', () => {
   })
 
   it('joins the four edges of the resort mesh to the surrounding valley', () => {
-    for (let i = 0; i <= 512; i++) {
-      let t = i / 512 - 0.5
-      for (let sign of [-0.5, 0.5]) {
-        let x = t * WIDTH, z = sign * DEPTH
-        assert.ok(Math.abs(grid.height(x, z) - grid.height(x, z, true)) < 1e-6)
-        x = sign * WIDTH
-        z = t * DEPTH
-        assert.ok(Math.abs(grid.height(x, z) - grid.height(x, z, true)) < 1e-6)
+    for (let terrain of [grid, mobile]) {
+      for (let i = 0; i <= terrain.resortCells; i++) {
+        let t = i / terrain.resortCells - 0.5
+        for (let sign of [-0.5, 0.5]) {
+          let x = t * WIDTH, z = sign * DEPTH
+          assert.ok(Math.abs(terrain.height(x, z) - terrain.height(x, z, true)) < 1e-6)
+          x = sign * WIDTH
+          z = t * DEPTH
+          assert.ok(Math.abs(terrain.height(x, z) - terrain.height(x, z, true)) < 1e-6)
+        }
       }
     }
   })
@@ -43,6 +73,63 @@ describe('Mount Mackenzie terrain', () => {
     assert.equal(plain.portrait, status.portrait)
     let scale = (h: number, fov: number) => h / Math.tan(MathUtils.degToRad(fov / 2))
     assert.ok(Math.abs(scale(424, plain.fov) - scale(385, status.fov)) < 1e-6)
+  })
+
+  it('routes both lanes through the mapped lift stations and keeps carriers clear of the snow', () => {
+    for (let terrain of [grid, mobile]) {
+      for (let lift of RESORT_LIFTS) {
+        let { rope, towers, cabin, offset } = liftCircuit(lift, terrain)
+        assert.equal(offset, (cabin ? 0.048 : 0.043) * 0.75)
+        let stations = towers.filter(t => t.station)
+        assert.deepEqual(stations.map(t => [t.point.x, t.point.z]), lift.points.map(pair => latLonToXZ(...pair)))
+        assert.ok(rope.getPointAt(0).distanceTo(rope.getPointAt(1)) < 1e-6)
+        for (let i = 0; i < 1000; i++) {
+          let { x, y, z } = rope.getPointAt(i / 1000)
+          let bottom = y - (cabin ? 0.081 : 0.071) * 0.75
+          for (let k = 0; k < 8; k++) {
+            let angle = k * Math.PI / 4
+            let snow = terrain.height(x + 0.03 * Math.sin(angle), z + 0.03 * Math.cos(angle))
+            assert.ok(bottom > snow, lift.name)
+          }
+        }
+      }
+    }
+  })
+
+  it('moves every gondola and chair along its cable with a vertical hanger', () => {
+    let lifts = createLifts(grid)
+    let fleets = lifts.group.children.filter(obj => obj instanceof InstancedMesh)
+    let colors = fleets.map(mesh => {
+      let attr = mesh.geometry.getAttribute('color')
+      let tints = new Set<number>()
+      for (let i = 0; i < attr.count; i++) tints.add(new Color().fromBufferAttribute(attr, i).getHex())
+      return tints
+    })
+    assert.deepEqual(fleets.map(mesh => mesh.count), [19, 1, 27])
+    for (let [index, fleet] of fleets.entries()) {
+      fleet.geometry.computeBoundingBox()
+      let drop = -fleet.geometry.boundingBox!.min.y
+      assert.ok(Math.abs(drop - (index === 2 ? 0.0695 : 0.081) * 0.75) < 1e-6)
+    }
+    assert.ok(colors[0]!.has(0x4298b5))
+    assert.ok(colors[1]!.has(0xffcf24))
+    for (let tint of colors[2]!) {
+      let { r, g, b } = new Color(tint)
+      assert.ok(r === g && g === b)
+    }
+    let before = fleets.map(mesh => mesh.instanceMatrix.array.slice())
+    lifts.update(0.5)
+    for (let [index, fleet] of fleets.entries()) {
+      for (let i = 0; i < fleet.count; i++) {
+        let matrix = new Matrix4()
+        fleet.getMatrixAt(i, matrix)
+        let start = new Vector3().fromArray(before[index]!, i * 16 + 12)
+        let distance = start.distanceTo(new Vector3().setFromMatrixPosition(matrix))
+        assert.ok(distance > 0.025 && distance < 0.041)
+        assert.equal(matrix.elements[5], 1)
+      }
+    }
+    lifts.dispose()
   })
 
   it('brings the village, summit and lift terminals back in frame after a close pan', () => {
@@ -116,15 +203,15 @@ describe('Mount Mackenzie terrain', () => {
   })
 
   it('frames all eight highlights on phones and desktop, including both glade polygons', () => {
-    let stops = tourStops(grid)
-    assert.equal(stops.length, 8)
-    assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Tally-Ho Glades'])
-    for (let [w, h, panel] of [[356, 385, 460], [970, 450, 490]] as const) {
+    for (let [w, h, panel, terrain] of [[356, 346, 460, mobile], [970, 450, 490, grid]] as const) {
+      let stops = tourStops(terrain)
+      assert.equal(stops.length, 8)
+      assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Tally-Ho Glades'])
       let { fov, portrait } = mountainLens(w, h, panel)
       let home = overview(portrait)
       let tour = flight(home, home)
       let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
-      assert.equal(projectStop(stops, 0, grid, camera, w, h), null)
+      assert.equal(projectStop(stops, 0, terrain, camera, w, h), null)
       for (let stop of stops) {
         assert.ok(stop.start > (stops[stop.index - 1]?.end ?? 0))
         for (let fraction of [0.15, 0.5, 0.85]) {
@@ -133,18 +220,18 @@ describe('Mount Mackenzie terrain', () => {
           camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
           camera.lookAt(target)
           camera.updateMatrixWorld()
-          let mark = projectStop(stops, t, grid, camera, w, h)
+          let mark = projectStop(stops, t, terrain, camera, w, h)
           assert.equal(mark?.stop.name, stop.name)
           assert.equal(mark?.fill, stop.polygon)
           assert.ok(mark && mark.anchor.y > 50 && mark.anchor.y < h - 50)
           if (fraction === 0.15 && !stop.polygon) {
-            let paused = projectStop(stops, t, grid, camera, w, h, true)
+            let paused = projectStop(stops, t, terrain, camera, w, h, true)
             assert.ok(paused && paused.path.length > mark.path.length)
             assert.equal(paused?.opacity, 1)
           }
         }
       }
-      assert.equal(projectStop(stops, 1, grid, camera, w, h), null)
+      assert.equal(projectStop(stops, 1, terrain, camera, w, h), null)
     }
   })
 })

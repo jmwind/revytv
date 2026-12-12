@@ -27,17 +27,36 @@ python3 -m venv "$work/venv"
 npm install --prefix "$work" sharp@0.35.6
 "$work/venv/bin/python" scripts/terrain/sample.py "$work"
 NODE_PATH="$work/node_modules" node scripts/terrain/build.cjs "$work"
+NODE_PATH="$work/node_modules" node scripts/terrain/mobile.cjs
 npm test
 ```
 
 The sampler reprojects the source windows to north-up longitude and latitude grids.
 The build combines satellite reflectance with lidar canopy height, relief and simulated
-winter sunlight. It encodes the resort at 4096 pixels, a smaller 2048-pixel version
-for phones, a 640-pixel loading preview, and a 2048-pixel valley texture. Snow cover
+winter sunlight. The full view uses a 4096-pixel resort texture and a 2048-pixel valley texture. Snow cover
 and shadowing are illustrative. The camera and sky are rendered in Three.js.
 
 `mackenzie.bin` holds the 321 × 321 regional grid and 513 × 513 resort grid in order.
 Each north-to-south row starts with an elevation in metres followed by signed
 little-endian 16-bit differences, with gzip compression over both grids. The resort
 covers the middle fifth of each axis of the regional grid. Keep the bounds and grid
-sizes in sync with `app/ui/public/mountain-scene.ts`.
+sizes in sync with `app/ui/public/terrain-data.ts`.
+
+## Small screens and slow networks
+
+Run `mobile.cjs` with the same Sharp installation to rebuild just the lightweight
+assets from the checked-in full-size files. It selects every fourth elevation
+sample in both axes, retaining the mesh boundaries. The resulting 81 × 81
+regional grid and 129 × 129 resort grid use the same encoding. The local and
+valley tiles are 768 and 384 pixels, with a 208-pixel preview. The lossless
+slope overlay uses the full grid's vertex normals and the same four bands as
+the full-size shader. The browser only requests it on selection.
+
+The compact path applies to small viewports, coarse primary pointers, data
+saver and connections reporting slow speeds. It does not automatically
+download full-resolution tiles later. Browsers cannot report signal bars.
+
+The npm postinstall script bundles the exports in `app/ui/public/terrain-three.ts`
+into `app/generated/terrain-three.js`. Run `npm run postinstall` again if the
+export list changes. The Remix asset server fingerprints the bundle in
+production and uses the original modules if the generated file is absent.

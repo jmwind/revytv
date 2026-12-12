@@ -88,6 +88,12 @@ also pan. Scroll or pinch to zoom, and double-click the resort to centre on
 a location. In Run status, tap a trail to inspect it. Zooming all the way out
 recentres the resort, and **Reset view** also restores the original angle.
 
+Revelation Gondola, The Stoke, The Ripper and Stellar stay visible on every
+layer and during the flyover. Use **Simulated lifts** to pause or resume their
+motion. Animation starts paused when reduced motion is enabled. The models
+follow mapped lift routes with enlarged cabins and chairs, illustrative tower
+positions and accelerated travel. Check the resort report for operating status.
+
 The 3D scene uses an archived winter pass. The resort supplies current run and zone
 reports separately. Vertical relief is exaggerated by 12% for presentation. The
 approximate slope overlay compensates for that exaggeration and uses bare ground
@@ -95,6 +101,12 @@ elevations. The map is intended for orientation only.
 
 The [terrain build notes](scripts/terrain/README.md) document the imagery, elevation
 sources and offline process. All map assets are served locally from `public/terrain`.
+
+Phones and slow or metered connections use a 45,056-triangle mesh with smaller
+satellite tiles. The preview, elevation and imagery total about 143 KB, plus
+the 3D renderer and page code. The slope overlay loads separately on selection.
+The renderer starts loading near the map and lift animation stops offscreen.
+Terrain assets can be reused from the browser cache for seven days.
 
 ## Deploying
 

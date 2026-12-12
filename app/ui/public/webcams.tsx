@@ -156,6 +156,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
                 src={bustCache(cam.url, stamp)}
                 alt={`${cam.name} webcam`}
                 loading="lazy"
+                fetchpriority="low"
                 mix={[
                   on('load', () => {
                     loaded.add(cam.id)

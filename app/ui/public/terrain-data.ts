@@ -1,0 +1,111 @@
+import type { Vector3 } from './terrain-three.ts'
+import { TERRAIN_BBOX } from './mackenzie-terrain.ts'
+
+// Kilometres, with north along -Z. See scripts/terrain for the georeferencing.
+export const WIDTH = 7.998
+export const DEPTH = 7.787
+export const RELIEF = 1.12
+export const EXTENT = 5
+
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * t
+}
+
+export function latLonToXZ(lat: number, lon: number): [number, number] {
+  let u = (lon - TERRAIN_BBOX.west) / (TERRAIN_BBOX.east - TERRAIN_BBOX.west)
+  let v = (TERRAIN_BBOX.north - lat) / (TERRAIN_BBOX.north - TERRAIN_BBOX.south)
+  return [(u - 0.5) * WIDTH, (v - 0.5) * DEPTH]
+}
+
+export function decodeHeights(bytes: ArrayBuffer, lite = false) {
+  let regionCells = lite ? 80 : 320
+  let resortCells = lite ? 128 : 512
+  if (bytes.byteLength !== 2 * ((regionCells + 1) ** 2 + (resortCells + 1) ** 2)) {
+    throw new Error('Unexpected mountain grid size')
+  }
+  let data = new DataView(bytes)
+  let index = 0
+  function decode(cells: number) {
+    let heights = new Float32Array((cells + 1) ** 2)
+    let metres = 0
+    for (let i = 0; i < heights.length; i++) {
+      if (i % (cells + 1) === 0) metres = 0
+      metres += data.getInt16(index, true)
+      index += 2
+      heights[i] = (metres - 440) * RELIEF / 1000
+    }
+    return heights
+  }
+  let region = decode(regionCells)
+  let resort = decode(resortCells)
+  function height(x: number, z: number, outer = false) {
+    let local = !outer && Math.abs(x) <= WIDTH/2 && Math.abs(z) <= DEPTH/2
+    let grid = local ? resort : region
+    let size = local ? resortCells : regionCells
+    let scale = local ? 1 : EXTENT
+    let u = Math.max(0, Math.min(1, 0.5 + x / (WIDTH * scale))) * size
+    let v = Math.max(0, Math.min(1, 0.5 + z / (DEPTH * scale))) * size
+    let col = Math.min(size - 1, Math.floor(u))
+    let row = Math.min(size - 1, Math.floor(v))
+    let a = row * (size + 1) + col
+    let b = a + size + 1
+    return lerp(
+      lerp(grid[a]!, grid[a+1]!, u - col),
+      lerp(grid[b]!, grid[b+1]!, u - col),
+      v - row,
+    )
+  }
+  // Keep the shared edge exactly on the coarse mesh, even after quantization.
+  for (let i = 0; i <= resortCells; i++) {
+    let t = i / resortCells - 0.5
+    for (let side of [0, 1]) {
+      resort[side * resortCells * (resortCells+1) + i] = height(t * WIDTH, (side-0.5) * DEPTH, true)
+      resort[i * (resortCells+1) + side * resortCells] = height((side-0.5) * WIDTH, t * DEPTH, true)
+    }
+  }
+  // Fast terrain line of sight for labels. Avoid raycasting the entire mesh
+  // for each label on every frame of an orbit.
+  function hidden(from: Vector3, to: Vector3) {
+    let steps = Math.ceil(from.distanceTo(to) / 0.012)
+    for (let i = 1; i < steps; i++) {
+      let t = i / steps
+      let x = from.x + (to.x - from.x) * t
+      let z = from.z + (to.z - from.z) * t
+      if (height(x,z) > from.y + (to.y - from.y) * t + 0.012) return true
+    }
+    return false
+  }
+  return { region, resort, regionCells, resortCells, height, hidden }
+}
+
+export type Network = { saveData?: boolean; effectiveType?: string; downlink?: number }
+
+export function useLiteTerrain(mobile: boolean, network?: Network) {
+  // Signal bars aren't exposed to websites. Default phones to small assets
+  // even on browsers without the Network Information API (including Safari).
+  return mobile || !!network?.saveData || (network?.downlink ?? Infinity) < 2
+    || ['slow-2g', '2g', '3g'].includes(network?.effectiveType ?? '')
+}
+
+async function loadHeights(signal: AbortSignal, lite: boolean) {
+  let response = await fetch(lite ? '/terrain/mackenzie-lite.bin' : '/terrain/mackenzie.bin', { signal })
+  if (!response.ok || !response.body) throw new Error('Missing terrain data')
+  let stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+  return decodeHeights(await new Response(stream).arrayBuffer(), lite)
+}
+
+async function photo(name: string) {
+  let image = new Image()
+  image.src = '/terrain/' + name + '.webp'
+  await image.decode()
+  return image
+}
+
+export async function loadMountain(signal: AbortSignal, lite: boolean) {
+  let [grid, local, valley] = await Promise.all([
+    loadHeights(signal, lite),
+    photo(lite ? 'mackenzie-lite' : 'mackenzie'),
+    photo(lite ? 'selkirks-lite' : 'selkirks'),
+  ])
+  return { grid, local, valley, lite }
+}

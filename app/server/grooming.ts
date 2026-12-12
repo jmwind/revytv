@@ -2,13 +2,15 @@
 import { storage as defaultStorage, type KeyValueStore } from './storage.ts'
 
 export const GROOMING_URL = 'https://www.revelstokemountainresort.com/mountain/conditions/lifts-grooming/'
-const CACHE_KEY = 'grooming:cache'
+const CACHE_KEY = 'grooming:cache:v2'
 const CACHE_TTL_SECONDS = 600
 const USER_AGENT = 'Mozilla/5.0 (compatible; RevyTV/1.0)'
 
 export interface RunGrooming {
   name: string
-  open: boolean
+  area: string
+  open: boolean | null
+  marginal: boolean
   groomed: boolean
 }
 
@@ -25,7 +27,7 @@ function decodeEntities(value: string): string {
   return value
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#0*39;|&apos;|’/g, "'")
     .replace(/&quot;/g, '"')
     .replace(/\s+/g, ' ')
     .trim()
@@ -41,29 +43,40 @@ export function normalizeRunName(name: string): string {
 
 export function parseGroomingReport(html: string): Omit<GroomingReport, 'fetchedAt' | 'source'> {
   let byKey = new Map<string, RunGrooming>()
-  let rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi
+  // A single run can be groomed above Stoke Base and closed below it.
+  let area = ''
+  let rowRe = /<h2\b[^>]*>([\s\S]*?)<\/h2>|<tr\b[^>]*>([\s\S]*?)<\/tr>/gi
   let match: RegExpExecArray | null
 
   while ((match = rowRe.exec(html)) !== null) {
-    let row = match[1] ?? ''
+    if (match[1] !== undefined) {
+      area = decodeEntities(match[1].replace(/<[^>]*>/g, ' '))
+      continue
+    }
+    let row = match[2] ?? ''
     let nameMatch = row.match(/<td[^>]*class="[^"]*\brun-name\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i)
     if (!nameMatch?.[1]) continue
     let name = decodeEntities(nameMatch[1].replace(/<[^>]*>/g, ' '))
     if (!name) continue
 
     let infoMatch = row.match(/<td[^>]*class="[^"]*\brun-info\b[^"]*"[^>]*>([\s\S]*?)<\/td>/i)
-    let info = infoMatch?.[1] ?? row
-    let open = /run-status--open\b/i.test(info) || (/>\s*Open\s*</i.test(info) && !/run-status--closed\b/i.test(info))
+    let info = infoMatch?.[1] ?? ''
+    // Groomed and Marginal occupy the same cell as Open/Closed, and neither
+    // confirms access. Never infer a run's status from its lift.
+    let closed = /run-status--closed\b|>\s*Closed\s*</i.test(info)
+    let open = closed ? false : /run-status--open\b|>\s*Open\s*</i.test(info) ? true : null
+    let marginal = /run-status--marginal\b|>\s*Marginal\s*</i.test(info)
     // Resort SVG uses #groomed vs #ungroomed; check explicitly for #groomed without matching #ungroomed
     let groomed = /#groomed\b/i.test(info) || /run-status--groomed\b/i.test(info) || (/\bgroomed\b/i.test(info) && !/\bungroomed\b/i.test(info))
 
-    let key = normalizeRunName(name)
+    let key = area + '/' + normalizeRunName(name)
     let prev = byKey.get(key)
     if (prev) {
-      prev.open = prev.open || open
+      if (open !== null) prev.open = prev.open || open
+      prev.marginal ||= marginal
       prev.groomed = prev.groomed || groomed
     } else {
-      byKey.set(key, { name, open, groomed })
+      byKey.set(key, { name, area, open, groomed, marginal })
     }
   }
 

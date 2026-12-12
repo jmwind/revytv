@@ -1,6 +1,6 @@
 # Truflake — Revy Snow for Nerds
 
-Live conditions dashboard for Revelstoke Mountain Resort: snow report, the 10-day alpine
+Live conditions dashboard for Revelstoke Mountain Resort: snow report, the alpine
 forecast with every revision tracked, freezing level against the mountain's elevations,
 webcams, the Windy snow map, and this season plotted against every season since 2007-08.
 Free, no accounts.
@@ -58,6 +58,24 @@ in Upstash Redis, plus the daily season total (`snowfall:`) and new-snow high-wa
 (`newsnow:`). `historical.ts` scrapes the resort's historical snowfall tracker (an ECharts config
 with one cumulative series per season), caches it under `historical:snowfall` for 12 hours, and
 `summarizeSeason` computes the mean, range, rank, and pace for any day of the season.
+
+The Alpine forecast sums every published period and counts distinct resort dates, so Today
+and Tonight contribute to one day. Open the total to see seven days of rolling forecasts.
+Each fresh snow report updates that day's total in `forecast-totals:v1`. The history uses
+Revelstoke dates and skips days without a report. At first use, totals marked ≈ are estimated
+from recorded revisions as of each day's first daytime forecast, using the current window
+length and only complete, non-mock records.
+
+Below the official avalanche forecast, [Backcountry field reports](http://localhost:3000/#min)
+summarizes seven local calendar days of observations from Avalanche Canada's
+[Mountain Information Network](https://avalanche.ca/mountain-information-network/submissions).
+Reports are grouped by location using a simplified [Parks Canada boundary](https://open.canada.ca/data/en/dataset/e1f0c975-f40c-4313-9be2-beb951e35f4e)
+for Glacier National Park and a 35 km radius around downtown Revelstoke. Titles explicitly
+marked in-bounds are excluded. Counts use the structured fields on each community report.
+Photos load from the source and each excerpt links to its full report.
+The server refreshes the [MIN feed](https://avalanche.ca/api-docs) on page requests after
+20 minutes or at the start of a new local day. If a refresh fails, it labels cached data
+as stale and stops serving it after six hours.
 
 ## Deploying
 

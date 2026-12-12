@@ -1,5 +1,6 @@
 // Fetch and parse the resort snow report, and record how forecasts change.
 import { RESORT_TIMEZONE, assignForecastDates } from './forecast-dates.ts'
+import { trackForecastTotals, type ForecastTotal } from './forecast-totals.ts'
 import { storage as defaultStorage, type ForecastRevision, type KeyValueStore, type StorageMode } from './storage.ts'
 
 export type { ForecastRevision }
@@ -80,6 +81,7 @@ export interface SnowReport {
   snow: SnowStats
   zones: ZoneStatus[]
   forecast: ForecastDay[]
+  forecastTotals: ForecastTotal[]
   forecastIssuedAt: string | null
   /** When the resort's snow and weather figures last differed from the previous fetch. */
   statsChangedAt: string
@@ -284,7 +286,11 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
 
   async function getSnowReport(): Promise<SnowReport> {
     let cached = await storage.get<SnowReport>(CACHE_KEY)
-    if (cached) return { ...cached, fromCache: true }
+    if (cached) {
+      // Reports cached by an older build expire within ten minutes.
+      let forecastTotals = cached.forecastTotals ?? (await trackForecastTotals(storage, cached.forecast, cached.fetchedAt))
+      return { ...cached, forecastTotals, fromCache: true }
+    }
 
     let response = await fetchFn(SNOW_REPORT_URL, { headers: { 'User-Agent': USER_AGENT } })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -294,9 +300,11 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
     let fetchedAtDate = now()
     let fetchedAt = fetchedAtDate.toISOString()
 
-    let [forecast, statsChangedAt] = await Promise.all([
-      trackForecastHistory(parsed.forecast, fetchedAtDate),
+    let periods = trackForecastHistory(parsed.forecast, fetchedAtDate)
+    let [forecast, statsChangedAt, forecastTotals] = await Promise.all([
+      periods,
       trackStatsChange(parsed.snow, parsed.weather, fetchedAt),
+      periods.then((days) => trackForecastTotals(storage, days, fetchedAt)),
       parsed.snow.seasonTotal ? storeSeasonTotal(parsed.snow.seasonTotal, fetchedAt) : Promise.resolve(),
       storeNewSnow(parsed.snow.newSnow, fetchedAt),
     ])
@@ -306,6 +314,7 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
       snow: parsed.snow,
       zones: parsed.zones,
       forecast,
+      forecastTotals,
       forecastIssuedAt: parsed.forecastIssuedAt,
       statsChangedAt,
       fetchedAt,

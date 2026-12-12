@@ -1,8 +1,9 @@
 import type { Handle } from 'remix/component'
 
-import type { GroomingReport } from '../server/grooming.ts'
+import { normalizeRunName, type GroomingReport, type RunGrooming } from '../server/grooming.ts'
 import { SNOW_REPORT_URL, type ZoneStatus as Zone } from '../server/snow-report.ts'
-import { ZoneMap3D } from './public/zone-map-3d.tsx'
+import { SKI_RUNS, type SkiRun } from './public/mackenzie-terrain.ts'
+import { ZoneMap3D, type RunStatus } from './public/zone-map-3d.tsx'
 
 // Zones the resort lists that nobody plans a day around.
 const HIDDEN = new Set(['Southside'])
@@ -17,7 +18,26 @@ export function zoneSummary(zones: Zone[]): string {
   return `${open} of ${shown.length} open`
 }
 
-// The resort's alpine zones and live grooming status placed on an interactive 3D Mount Mackenzie DEM replica.
+// Send status in geometry order so the browser can paint and inspect the same
+// section without duplicating name matching or shipping the whole report.
+export function matchRun(run: SkiRun, rows: RunGrooming[], zones: Zone[]) {
+  let key = normalizeRunName(run.n ?? '')
+  let row = rows.find((r) => r.area === run.area && normalizeRunName(r.name) === key)
+  let status: RunStatus = 'Not reported'
+  if (row) {
+    if (row.open === true) status = 'Open'
+    else if (row.open === false) status = 'Closed'
+    else if (row.marginal) status = 'Marginal'
+    else if (row.groomed) status = 'Groomed'
+  } else if (!run.area && key) {
+    // Only a directly named feature (e.g. Kill the Banker) inherits zone status.
+    let zone = zones.find((z) => normalizeRunName(z.name) === key)
+    if (zone?.state === 'open') status = 'Open'
+    if (zone?.state === 'closed') status = 'Closed'
+  }
+  return { status, groomed: row?.groomed ?? false }
+}
+
 export function ZoneStatus(handle: Handle<{ zones: Zone[]; grooming?: GroomingReport | null }>) {
   return () => {
     let zones = visibleZones(handle.props.zones).map((z) => ({
@@ -26,10 +46,10 @@ export function ZoneStatus(handle: Handle<{ zones: Zone[]; grooming?: GroomingRe
       label: z.label,
     }))
     let g = handle.props.grooming
-    let grooming = g
+    let grooming = g?.runs.length
       ? {
-          groomedRuns: g.runs.filter((r) => r.groomed).map((r) => r.name),
-          openRuns: g.runs.filter((r) => r.open).map((r) => r.name),
+          runs: SKI_RUNS.map((run) => matchRun(run, g.runs, zones)),
+          source: g.source,
           groomedCount: g.groomedCount,
           totalCount: g.totalCount,
         }

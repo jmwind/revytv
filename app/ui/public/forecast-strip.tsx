@@ -166,6 +166,23 @@ const stripStyle = css({
     letterSpacing: '0.01em',
   },
   '& .fl small': { display: 'none' },
+  '& .cumulative': {
+    display: 'grid',
+    gridTemplateColumns: 'var(--gutter) repeat(var(--cols), minmax(0, 1fr))',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    textAlign: 'center',
+    color: 'var(--route)',
+    background: 'var(--route-soft)',
+    borderBottom: '1px solid var(--rule)',
+  },
+  '& .cumulative span': { padding: '6px 0' },
+  '& .cumulative span:first-child': {
+    fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em',
+    textAlign: 'right', paddingRight: '10px', borderRight: '1px solid var(--rule)',
+  },
+  '& .cumulative span:last-child': { fontWeight: 600 },
+  '& .day .running': { display: 'none' },
   '& .profile': {
     display: 'grid',
     gridTemplateColumns: 'var(--gutter) minmax(0, 1fr)',
@@ -230,6 +247,11 @@ const stripStyle = css({
   // against the lifts in words, since the profile chart needs the width.
   '@media (max-width: 720px)': {
     '& .days': { display: 'block' },
+    '& .cumulative': { display: 'none' },
+    '& .day .running': {
+      display: 'block', fontFamily: 'var(--font-mono)', fontSize: '10px',
+      letterSpacing: 0, fontWeight: 400, color: 'var(--route)', marginTop: '4px',
+    },
     '& .days .gutter, & .profile, & .profile-note': { display: 'none' },
     '& .day': {
       width: '100%',
@@ -371,12 +393,14 @@ export const ForecastStrip = clientEntry(
       let { days } = handle.props
       let n = Math.max(days.length, 1)
       let maxSnow = Math.max(...days.map((d) => d.amount || 0), 10)
+      let running = 0
+      let cumulative = days.map((day) => (running += day.amount))
       let colW = 1000 / n
       let open = selected != null ? days[selected] : undefined
       let hatchId = `${handle.id}-fl-hatch`
 
       return (
-        <section class="panel" aria-labelledby="forecast-heading" mix={stripStyle} style={{ '--cols': n }}>
+        <section aria-labelledby="forecast-heading" mix={stripStyle} style={{ '--cols': n }}>
           <h2 id="forecast-heading" class="visually-hidden">
             Alpine forecast
           </h2>
@@ -409,6 +433,7 @@ export const ForecastStrip = clientEntry(
                     <span class="amount">
                       {d.amount}
                       <small>cm</small>
+                      <span class="running">{cumulative[i]} total</span>
                     </span>
                     <span class="bar" aria-hidden="true">
                       <i style={{ width: `${barPct}%` }}></i>
@@ -436,6 +461,10 @@ export const ForecastStrip = clientEntry(
                   </button>
                 )
               })}
+            </div>
+            <div class="cumulative" aria-label="Cumulative forecast snowfall">
+              <span>Total (cm)</span>
+              {cumulative.map((amount, i) => <span key={i}>{amount}</span>)}
             </div>
             <div class="profile" aria-hidden="true">
               <div class="labels">

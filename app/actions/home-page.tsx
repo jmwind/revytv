@@ -3,8 +3,11 @@ import type { Handle } from 'remix/component'
 
 import type { AvalancheForecast } from '../server/avalanche.ts'
 import type { GroomingReport } from '../server/grooming.ts'
+import type { MinFeed } from '../server/min-reports.ts'
 import type { SeasonContext } from '../server/season-context.ts'
 import type { SnowReport } from '../server/snow-report.ts'
+import { ForecastTotals } from '../ui/forecast-totals.tsx'
+import { MinReports } from '../ui/min-reports.tsx'
 import { Nav } from '../ui/nav.tsx'
 import { ForecastStrip } from '../ui/public/forecast-strip.tsx'
 import { Freshness } from '../ui/public/freshness.tsx'
@@ -23,6 +26,7 @@ export interface HomePageProps {
   season: Loaded<SeasonContext>
   avalanche: Loaded<AvalancheForecast>
   grooming: Loaded<GroomingReport>
+  min: Loaded<MinFeed>
 }
 
 const layout = css({
@@ -81,12 +85,12 @@ function Notice(handle: Handle<{ what: string; error: string | null }>) {
 
 export function HomePage(handle: Handle<HomePageProps>) {
   return () => {
-    let { shell, report, season, avalanche, grooming } = handle.props
+    let { shell, report, season, avalanche, grooming, min } = handle.props
     let r = report.value
     let s = season.value
     let a = avalanche.value
     let g = grooming.value
-    // A report cached before zones were parsed has none; the section simply stays off.
+    // The run report can still power the map when zone data is unavailable.
     let zones = r?.zones ?? []
 
     return (
@@ -115,25 +119,19 @@ export function HomePage(handle: Handle<HomePageProps>) {
           </div>
 
           <div class="section-head">
-            <h2>Alpine forecast</h2>
+            <h2 id="forecast">Alpine forecast</h2>
           </div>
-          {r ? (
-            <ForecastStrip
-              days={r.forecast.map((d) => ({
-                day: d.day,
-                amount: d.amount,
-                freezingLevel: d.freezingLevel,
-                description: d.description,
-                actualDate: d.actualDate,
-                history: d.history,
-              }))}
-            />
-          ) : null}
+          {r?.forecast.length ? (
+            <div class="panel">
+              <ForecastTotals totals={r.forecastTotals} days={r.forecast} />
+              <ForecastStrip days={r.forecast} />
+            </div>
+          ) : r ? <Notice what="Alpine forecast" error={null} /> : null}
 
-          {zones.length ? (
+          {zones.length || g?.runs.length ? (
             <>
               <div class="section-head">
-                <h2>Terrain &amp; alpine zones</h2>
+                <h2 id="terrain">Terrain &amp; alpine zones</h2>
               </div>
               <ZoneStatus zones={zones} grooming={g} />
             </>
@@ -148,6 +146,8 @@ export function HomePage(handle: Handle<HomePageProps>) {
             <h2>Avalanche bulletin</h2>
           </div>
           {a ? <AvalancheCard forecast={a} /> : <Notice what="Avalanche forecast" error={avalanche.error} />}
+
+          <MinReports feed={min.value} />
 
           <div class="section-head">
             <h2>Synoptic snow accumulation</h2>

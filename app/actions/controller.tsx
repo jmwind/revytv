@@ -6,6 +6,7 @@ import { routes } from '../routes.ts'
 import { getAvalancheForecast, type AvalancheForecast } from '../server/avalanche.ts'
 import { getCalendarData } from '../server/calendar-data.ts'
 import { getGroomingReport, type GroomingReport } from '../server/grooming.ts'
+import { getMinReports, type MinFeed } from '../server/min-reports.ts'
 import { isSummerSeason } from '../server/season.ts'
 import { loadSeasonContext, type SeasonContext } from '../server/season-context.ts'
 import { getSnowReport, type SnowReport } from '../server/snow-report.ts'
@@ -36,7 +37,7 @@ async function attempt<T>(what: string, load: () => Promise<T>): Promise<Loaded<
 // The shell, the snow report and the season comparison load together; the season
 // context only waits for the report at the very end, to anchor today on the live total.
 function loadHomeData(): Promise<
-  [Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>, Loaded<GroomingReport>]
+  [Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>, Loaded<GroomingReport>, Loaded<MinFeed>]
 > {
   let now = new Date()
   let report = attempt('snow report', getSnowReport)
@@ -48,7 +49,8 @@ function loadHomeData(): Promise<
   )
   let avalanche = attempt('avalanche forecast', () => getAvalancheForecast(now))
   let grooming = attempt('grooming report', () => getGroomingReport())
-  return Promise.all([loadShell(), report, season, avalanche, grooming])
+  let min = attempt('MIN reports', () => getMinReports(now))
+  return Promise.all([loadShell(), report, season, avalanche, grooming, min])
 }
 
 export default createController(routes, {
@@ -61,9 +63,9 @@ export default createController(routes, {
       // `/?tv` was the original TV-mode URL.
       if (context.url.searchParams.has('tv')) return redirect(routes.tv.href(), 301)
 
-      let [shell, report, season, avalanche, grooming] = await loadHomeData()
+      let [shell, report, season, avalanche, grooming, min] = await loadHomeData()
       return context.render(
-        <HomePage shell={shell} report={report} season={season} avalanche={avalanche} grooming={grooming} />,
+        <HomePage shell={shell} report={report} season={season} avalanche={avalanche} grooming={grooming} min={min} />,
         NO_STORE,
       )
     },

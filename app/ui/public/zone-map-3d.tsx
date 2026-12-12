@@ -21,9 +21,31 @@ export interface ZoneItem {
   label: string
 }
 
+const LAYERS = [
+  ['none', 'None'],
+  ['zones', 'Zones'],
+  ['status', 'Run status'],
+  ['groomed', 'Groomed'],
+  ['slope', 'Slope 30°+'],
+] as const
+type TrailLayer = (typeof LAYERS)[number][0]
+
+function usesRunReport(layer: TrailLayer) {
+  return layer === 'status' || layer === 'groomed'
+}
+
+const statusColors = {
+  Open: 'var(--up)',
+  Closed: 'var(--down)',
+  Groomed: 'var(--route)',
+  Marginal: 'var(--warn)',
+  'Not reported': 'var(--ink-3)',
+}
+export type RunStatus = keyof typeof statusColors
+
 export interface GroomingLayerData {
-  groomedRuns: string[]
-  openRuns: string[]
+  runs: { status: RunStatus; groomed: boolean }[]
+  source: string
   groomedCount: number
   totalCount: number
 }
@@ -37,14 +59,6 @@ export interface ZoneMap3DProps {
 
 const MIN_ZOOM_DIST = 2.8
 const MAX_ZOOM_DIST = 12.2
-
-function normalizeRun(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/^the\s+/, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-}
 
 // Physical scale of expanded TERRAIN_BBOX at ~50.97°N (in world units, 1 unit ≈ 1 km).
 const WORLD_W = 7.98 // east-west km
@@ -85,22 +99,6 @@ function sampleHeightM(grid: Uint16Array, lat: number, lon: number): number {
 
 function eleToY(eleM: number): number {
   return (eleM - TERRAIN_MIN_M) * ELEV_SCALE
-}
-
-// Camera presets around Mount Mackenzie:
-// az = 0 looks from South -> North; -Math.PI/2 looks from West (Village) -> East (Summit).
-type ViewPreset = 'west' | 'north' | 'oblique'
-
-const PRESETS: Record<ViewPreset, { az: number; el: number; dist: number; target: [number, number, number] }> = {
-  // Front-side view from SW / Village looking up Mt. Mackenzie:
-  // Kill the Banker, Subpeak, and Lemming Line sit on the front face;
-  // Greely Bowl tucks behind the ridge with a sky-callout leader line.
-  west: { az: -1.18, el: 0.21, dist: 6.8, target: [0.35, 1.32, 0.22] },
-  // North Bowl aspect: orbits behind the ridge to showcase full North Bowl, Greely Bowl,
-  // Ripper Chair, and the North Bowl Ski Out, while Kill the Banker elevates into a sky callout.
-  north: { az: -2.88, el: 0.25, dist: 6.4, target: [0.68, 1.32, -0.32] },
-  // High oblique 3/4 topographic survey overview framing the entire 360° massif cleanly.
-  oblique: { az: -1.98, el: 0.72, dist: 8.8, target: [0.3, 1.05, 0.05] },
 }
 
 const style = css({
@@ -271,32 +269,34 @@ const style = css({
     borderRadius: 'var(--radius-s)',
     padding: '2px',
   },
-  '& .hud-controls button': {
-    appearance: 'none',
-    background: 'transparent',
-    border: 0,
+  '& .hud-controls label': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '5px',
     borderRadius: 'var(--radius-s)',
-    padding: '5px 9px',
+    padding: '7px 9px',
     fontFamily: 'var(--font-mono)',
     fontSize: '10px',
     letterSpacing: '0.06em',
     textTransform: 'uppercase',
+    whiteSpace: 'nowrap',
     color: 'var(--ink-2)',
     cursor: 'pointer',
-    transition: 'background-color 140ms var(--ease-out), color 140ms var(--ease-out)',
   },
-  '& .hud-controls button:hover': { color: 'var(--ink)', background: 'var(--panel-2)' },
-  '& .hud-controls button[aria-pressed="true"]': {
+  '& .hud-controls input': {
+    margin: 0,
+    width: '12px',
+    height: '12px',
+    accentColor: 'var(--route)',
+    cursor: 'inherit',
+  },
+  '& .hud-controls label:hover': { color: 'var(--ink)', background: 'var(--panel-2)' },
+  '& .hud-controls label:has(:checked)': {
     background: 'var(--route-soft)',
     color: 'var(--route)',
     fontWeight: 600,
   },
-  '& .hud-controls .sep': {
-    width: '1px',
-    height: '14px',
-    background: 'var(--rule)',
-    margin: '0 3px',
-  },
+  '& .hud-controls label:has(:disabled)': { color: 'var(--ink-3)', cursor: 'default' },
   '& .hud-zoom': {
     position: 'absolute',
     right: '12px',
@@ -351,6 +351,25 @@ const style = css({
     borderRadius: '2px',
     background: '#f4c44e',
   },
+  '& .run-picker': {
+    position: 'absolute',
+    bottom: '10px',
+    left: '12px',
+    zIndex: 5,
+    maxWidth: 'calc(100% - 72px)',
+    padding: '6px 8px',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    color: 'var(--ink)',
+    background: 'var(--panel)',
+    border: '1px solid var(--rule)',
+    borderRadius: 'var(--radius-s)',
+    cursor: 'pointer',
+  },
+  '& .status-key': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
+  '& .status-key em': { width: '21px', borderTop: '3px solid' },
+  '& .status-key em[data-status="Closed"]': { borderTopStyle: 'dashed' },
+  '& .status-key em[data-status="Not reported"]': { borderTopStyle: 'dotted' },
   '& .drag-hint': {
     position: 'absolute',
     left: '14px',
@@ -433,9 +452,11 @@ const style = css({
     letterSpacing: '0.05em',
   },
   '& .legend .more:hover': { textDecoration: 'underline' },
+  '@media (max-width: 900px)': {
+    '& .hud-left': { display: 'none' },
+  },
   '@media (max-width: 720px)': {
     height: '420px',
-    '& .hud-left': { display: 'none' },
     '& .drag-hint': { display: 'none' },
     '& .hud-controls': {
       left: '8px',
@@ -443,14 +464,13 @@ const style = css({
       top: '8px',
       flexWrap: 'wrap',
       justifyContent: 'center',
-      gap: '2px 4px',
-      padding: '3px 4px',
+      gap: '2px',
     },
-    '& .hud-controls .sep': { display: 'none' },
-    '& .hud-controls button': {
-      padding: '4px 7px',
+    '& .hud-controls label': {
+      padding: '7px 4px',
+      gap: '3px',
       fontSize: '9.5px',
-      whiteSpace: 'nowrap',
+      letterSpacing: 0,
     },
     '& .pin': {
       padding: '2px 5px 2px 5px',
@@ -583,15 +603,54 @@ function createPlinthMaterial(isDark: boolean): THREE.ShaderMaterial {
   })
 }
 
-// Builds a 1024x1024 ski trail-map texture encoding:
-// - R/G/B: painted trail-map surface (cleared snowy ski runs cut through textured evergreen trees,
-//   plus subtle green/blue/black difficulty lines along the real OSM ski runs)
-// - A: tree-canopy mask (1.0 = forested tree area, 0.0 = cleared ski run / alpine snow)
+// Resolve light-dark() through CSS before handing the colours to Canvas.
+function resolveColor(color: string) {
+  let swatch = document.createElement('span')
+  swatch.style.color = color
+  document.body.append(swatch)
+  let value = getComputedStyle(swatch).color
+  swatch.remove()
+  return value
+}
+
+const RUN_LABELS = SKI_RUNS.map((run) => {
+  let area = run.area
+  if (area === 'Stoke Base to Revelation Lodge') area = 'Mid'
+  if (area === 'Revelation Lodge to Village Base') area = 'Lower'
+  return area ? `${run.n} · ${area}` : run.n ?? ''
+})
+const RUN_CHOICES = [...new Map(RUN_LABELS.map((label, index) => [label, index]))]
+  .filter(([label]) => label)
+  .sort(([a], [b]) => a.localeCompare(b))
+
+// Match the point on the visible terrain to a centreline within ~55 metres.
+function nearestRun(x: number, z: number) {
+  let best = 0.055 ** 2
+  let index = -1
+  for (let [i, run] of SKI_RUNS.entries()) {
+    if (!run.n) continue
+    for (let j = 1; j < run.p.length; j++) {
+      let [ax, az] = latLonToXZ(...run.p[j - 1]!)
+      let [bx, bz] = latLonToXZ(...run.p[j]!)
+      let dx = bx - ax
+      let dz = bz - az
+      let t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
+      let distance = (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2
+      if (distance < best) {
+        best = distance
+        index = i
+      }
+    }
+  }
+  return index
+}
+
 function buildTrailMapTexture(
   grid: Uint16Array,
   isDark: boolean,
-  showGroomed: boolean,
-  groomedSet: Set<string>,
+  layer: TrailLayer,
+  grooming: GroomingLayerData | null,
+  selected: string,
 ): THREE.CanvasTexture {
   let size = 1024
   let canvas = document.createElement('canvas')
@@ -687,23 +746,50 @@ function buildTrailMapTexture(
     ctx.stroke()
   }
 
-  // Third pass: trail-map difficulty centerlines OR live grooming corduroy status
+  // In status mode draw muted paths first, then reported runs, then the selection.
+  let colors = new Map<RunStatus, string>()
+  let paths = [...SKI_RUNS.entries()]
+  let rank = (i: number) => {
+    if (selected && selected === RUN_LABELS[i]) return 2
+    return grooming?.runs[i]?.status === 'Not reported' ? 0 : 1
+  }
+  if (layer === 'status') {
+    for (let status of Object.keys(statusColors) as RunStatus[]) colors.set(status, resolveColor(statusColors[status]))
+    paths.sort(([a], [b]) => rank(a) - rank(b))
+  }
   let diffColors: Record<string, string> = {
     green: isDark ? 'rgba(46, 175, 96, 0.82)' : 'rgba(26, 138, 68, 0.82)',
     blue: isDark ? 'rgba(66, 148, 245, 0.82)' : 'rgba(28, 104, 212, 0.82)',
     black: isDark ? 'rgba(38, 48, 64, 0.78)' : 'rgba(30, 36, 46, 0.72)',
     double: isDark ? 'rgba(24, 30, 42, 0.85)' : 'rgba(18, 22, 30, 0.8)',
   }
-  for (let run of SKI_RUNS) {
+  for (let [i, run] of paths) {
     ctx.beginPath()
     run.p.forEach(([lat, lon], idx) => {
       let [x, y] = toPX(lat, lon)
       if (idx === 0) ctx.moveTo(x, y)
       else ctx.lineTo(x, y)
     })
-    if (showGroomed) {
-      let isGroomed = Boolean(run.n && groomedSet.has(normalizeRun(run.n)))
-      if (isGroomed) {
+    if (layer === 'status') {
+      let status = grooming?.runs[i]?.status ?? 'Not reported'
+      let highlighted = rank(i) === 2
+      if (highlighted) {
+        ctx.setLineDash([])
+        ctx.lineWidth = 14
+        ctx.strokeStyle = resolveColor('var(--ink)')
+        ctx.stroke()
+        ctx.lineWidth = 11
+        ctx.strokeStyle = snowColor
+        ctx.stroke()
+      }
+      ctx.globalAlpha = selected && !highlighted ? 0.35 : 1
+      ctx.strokeStyle = colors.get(status)!
+      ctx.lineWidth = highlighted ? 7 : status === 'Not reported' ? 2 : 5.5
+      ctx.setLineDash(status === 'Closed' ? [10, 11] : status === 'Not reported' ? [1, 6] : [])
+      ctx.stroke()
+      ctx.globalAlpha = 1
+    } else if (layer === 'groomed') {
+      if (grooming?.runs[i]?.groomed) {
         // Luminous corduroy gold highlight for actively groomed runs
         ctx.strokeStyle = 'rgba(244, 196, 78, 0.96)'
         ctx.lineWidth = 6.5
@@ -745,7 +831,7 @@ function createTopoMaterial(trailTex: THREE.CanvasTexture, isDark: boolean): THR
       uContour: { value: new THREE.Color(isDark ? '#18283a' : '#2d4661') },
       uContourAlpha: { value: isDark ? 0.34 : 0.28 },
       uSkyColor: { value: new THREE.Color(isDark ? '#182330' : '#dceaf6') },
-      uShowSlope: { value: 1.0 },
+      uShowSlope: { value: 0 },
     },
     vertexShader: `
       attribute float aElevation;
@@ -827,19 +913,16 @@ function createTopoMaterial(trailTex: THREE.CanvasTexture, isDark: boolean): THR
 export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle: Handle<ZoneMap3DProps>) {
   let sectionEl: HTMLElement | undefined
   let stageEl: HTMLDivElement | undefined
+  let controlsEl: HTMLDivElement | undefined
   let canvasEl: HTMLCanvasElement | undefined
-  let activePreset: ViewPreset = 'west'
-  let showZones = true
-  let showGroomed = false
-  let showSlope = true
+  let layer: TrailLayer = 'none'
+  let selected = ''
   let isFullscreen = false
   let pins: ProjectedPin[] = []
   let landmarks: ProjectedLandmark[] = []
   let stageSize = { w: 960, h: 400 }
-  let setPresetFn: ((p: ViewPreset) => void) | null = null
-  let toggleZonesFn: (() => void) | null = null
-  let toggleGroomedFn: (() => void) | null = null
-  let toggleSlopeFn: (() => void) | null = null
+  let setLayerFn: ((mode: TrailLayer) => void) | null = null
+  let selectRunFn: ((label: string) => void) | null = null
   let toggleFullscreenFn: (() => void) | null = null
   let zoomByFn: ((factor: number) => void) | null = null
 
@@ -860,11 +943,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     let scene = new THREE.Scene()
     let camera = new THREE.PerspectiveCamera(34, 2, 0.1, 40)
 
-    let groomedSet = new Set((handle.props.grooming?.groomedRuns ?? []).map(normalizeRun))
+    let { grooming } = handle.props
 
     // Real Mount Mackenzie DEM mesh (100% unmodified elevations) + 360° architectural cutaway plinth
     let terrainGeo = buildTerrainGeometry(grid)
-    let trailTex = buildTrailMapTexture(grid, isDark, showGroomed, groomedSet)
+    let trailTex = buildTrailMapTexture(grid, isDark, layer, grooming, selected)
     let terrainMat = createTopoMaterial(trailTex, isDark)
     let terrainMesh = new THREE.Mesh(terrainGeo, terrainMat)
     scene.add(terrainMesh)
@@ -928,47 +1011,40 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     })
 
     // Camera orbit state with smooth damping
-    let cur = { ...PRESETS.west, target: new THREE.Vector3(...PRESETS.west.target) }
-    let goal = { ...PRESETS.west, target: new THREE.Vector3(...PRESETS.west.target) }
+    let target = new THREE.Vector3(0.35, 1.32, 0.22)
+    let cur = { az: -1.18, el: 0.21, dist: 6.8 }
+    let goal = { ...cur }
     let raycaster = new THREE.Raycaster()
     let needsRender = true
     let animFrame = 0
     let visible = true
 
-    setPresetFn = (preset: ViewPreset) => {
-      activePreset = preset
-      let p = PRESETS[preset]
-      goal.az = p.az
-      goal.el = p.el
-      goal.dist = p.dist
-      goal.target.set(...p.target)
+    function refreshLayer(repaintTrails: boolean) {
+      if (repaintTrails) {
+        let nextTex = buildTrailMapTexture(grid, isDark, layer, grooming, selected)
+        terrainMat.uniforms.uTrailMap!.value = nextTex
+        trailTex.dispose()
+        trailTex = nextTex
+      }
       needsRender = true
       scheduleFrame()
       handle.update()
     }
 
-    toggleZonesFn = () => {
-      showZones = !showZones
-      handle.update()
+    selectRunFn = (label) => {
+      selected = label
+      refreshLayer(true)
     }
 
-    toggleGroomedFn = () => {
-      showGroomed = !showGroomed
-      let nextTex = buildTrailMapTexture(grid, isDark, showGroomed, groomedSet)
-      terrainMat.uniforms.uTrailMap!.value = nextTex
-      trailTex.dispose()
-      trailTex = nextTex
-      needsRender = true
-      scheduleFrame()
-      handle.update()
-    }
-
-    toggleSlopeFn = () => {
-      showSlope = !showSlope
-      terrainMat.uniforms.uShowSlope!.value = showSlope ? 1.0 : 0.0
-      needsRender = true
-      scheduleFrame()
-      handle.update()
+    setLayerFn = (mode) => {
+      if (layer === mode) return
+      let repaintTrails = usesRunReport(layer) || usesRunReport(mode)
+      layer = mode
+      selected = ''
+      // Neutral lift lines keep the red closure markings distinct.
+      liftMat.color.set(layer === 'status' ? resolveColor('var(--ink-2)') : '#ef4426')
+      terrainMat.uniforms.uShowSlope!.value = layer === 'slope' ? 1 : 0
+      refreshLayer(repaintTrails)
     }
 
     zoomByFn = (factor: number) => {
@@ -1018,11 +1094,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     function updateCamera() {
       let cosEl = Math.cos(cur.el)
       camera.position.set(
-        cur.target.x + Math.sin(cur.az) * cosEl * cur.dist,
-        cur.target.y + Math.sin(cur.el) * cur.dist,
-        cur.target.z + Math.cos(cur.az) * cosEl * cur.dist,
+        target.x + Math.sin(cur.az) * cosEl * cur.dist,
+        target.y + Math.sin(cur.el) * cur.dist,
+        target.z + Math.cos(cur.az) * cosEl * cur.dist,
       )
-      camera.lookAt(cur.target)
+      camera.lookAt(target)
       camera.updateMatrixWorld()
     }
 
@@ -1032,7 +1108,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let nextPins: ProjectedPin[] = []
       let occludedIndices: number[] = []
 
-      for (let zone of handle.props.zones) {
+      for (let zone of layer === 'zones' ? handle.props.zones : []) {
         let wp = zoneWorldPoints.get(zone.name)
         if (!wp) continue
 
@@ -1077,7 +1153,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let isNarrow = w < 640
       let padLeft = isNarrow ? 92 : 195
       let padRight = isNarrow ? 92 : 240
-      let skyTop = isNarrow ? 78 : 34
+      let skyTop = isNarrow ? 78 : w < 1080 ? 62 : 34
       for (let k = 0; k < occludedIndices.length; k++) {
         let pin = nextPins[occludedIndices[k]!]!
         let desiredY = skyTop + (k % 2) * 34
@@ -1106,6 +1182,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       }
 
       let nextLandmarks: ProjectedLandmark[] = []
+      // The overlay selector can wrap onto a second row on small screens.
+      let labelTop = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight + 24 : 28
       for (let lm of landmarkWorldPoints) {
         let p = lm.pos.clone().project(camera)
         let sx = (p.x * 0.5 + 0.5) * w
@@ -1122,7 +1200,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           ele: lm.ele,
           x: sx,
           y: sy,
-          visible: !isHidden && !collides && p.z >= -1 && p.z <= 1 && sx > 60 && sx < w - 60 && sy > 28 && sy < h - 24,
+          visible: !isHidden && !collides && p.z >= -1 && p.z <= 1 && sx > 60 && sx < w - 60 && sy > labelTop && sy < h - 24,
         })
       }
 
@@ -1139,13 +1217,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let dAz = goal.az - cur.az
       let dEl = goal.el - cur.el
       let dDist = goal.dist - cur.dist
-      let dT = goal.target.distanceTo(cur.target)
 
-      if (Math.abs(dAz) > 0.0008 || Math.abs(dEl) > 0.0008 || Math.abs(dDist) > 0.001 || dT > 0.001) {
+      if (Math.abs(dAz) > 0.0008 || Math.abs(dEl) > 0.0008 || Math.abs(dDist) > 0.001) {
         cur.az += dAz * ease
         cur.el += dEl * ease
         cur.dist += dDist * ease
-        cur.target.lerp(goal.target, ease)
         needsRender = true
       }
 
@@ -1156,7 +1232,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         projectOverlay()
       }
 
-      if (Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001 || goal.target.distanceTo(cur.target) > 0.001) {
+      if (Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
         scheduleFrame()
       }
     }
@@ -1184,10 +1260,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     // Bind pointer orbit dragging, wheel zoom, and 2-finger pinch zoom exclusively to <canvas>.
     let activePointers = new Map<number, { x: number; y: number }>()
     let lastPinchDist = 0
+    let tap: { x: number; y: number } | null = null
 
     let onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      tap = layer === 'status' && activePointers.size === 1 ? { x: e.clientX, y: e.clientY } : null
       canvasEl?.setPointerCapture(e.pointerId)
       if (activePointers.size === 2) {
         let [a, b] = [...activePointers.values()]
@@ -1197,6 +1275,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     let onPointerMove = (e: PointerEvent) => {
       let prev = activePointers.get(e.pointerId)
       if (!prev) return
+      if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 5) tap = null
       let dx = e.clientX - prev.x
       let dy = e.clientY - prev.y
       prev.x = e.clientX
@@ -1218,6 +1297,16 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       }
     }
     let onPointerUp = (e: PointerEvent) => {
+      if (tap && e.type === 'pointerup' && canvasEl) {
+        let rect = canvasEl.getBoundingClientRect()
+        let x = (e.clientX - rect.left) / rect.width
+        let y = (e.clientY - rect.top) / rect.height
+        raycaster.setFromCamera(new THREE.Vector2(2 * x - 1, 1 - 2 * y), camera)
+        let point = raycaster.intersectObject(terrainMesh, false)[0]?.point
+        let i = point ? nearestRun(point.x, point.z) : -1
+        selectRunFn?.(RUN_LABELS[i] ?? '')
+      }
+      tap = null
       activePointers.delete(e.pointerId)
       if (activePointers.size < 2) lastPinchDist = 0
       try {
@@ -1253,9 +1342,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     let scheme = window.matchMedia('(prefers-color-scheme: dark)')
     let onScheme = () => {
       isDark = scheme.matches
-      let nextTex = buildTrailMapTexture(grid, isDark, showGroomed, groomedSet)
+      let nextTex = buildTrailMapTexture(grid, isDark, layer, grooming, selected)
       let nextMat = createTopoMaterial(nextTex, isDark)
-      nextMat.uniforms.uShowSlope!.value = showSlope ? 1.0 : 0.0
+      nextMat.uniforms.uShowSlope!.value = layer === 'slope' ? 1 : 0
+      if (layer === 'status') liftMat.color.set(resolveColor('var(--ink-2)'))
       terrainMesh.material = nextMat
       terrainMat.dispose()
       trailTex.dispose()
@@ -1300,11 +1390,13 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
   return () => {
     let { summary, reportUrl, grooming } = handle.props
+    let statusMode = layer === 'status'
+    let showZones = layer === 'zones'
     let hasOccluded = showZones && pins.some((p) => p.visible && p.occluded)
     return (
       <section
         class={isFullscreen ? 'panel fullscreen' : 'panel'}
-        aria-label="Mount Mackenzie 3D terrain and zone status"
+        aria-label="Mount Mackenzie 3D terrain, run and zone status"
         mix={[style, ref((node) => (sectionEl = node))]}
       >
         <div class="stage" mix={ref((node) => (stageEl = node))}>
@@ -1377,26 +1469,20 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </div>
           </div>
 
-          <div class="hud-controls" role="group" aria-label="Camera orientation and layers">
-            <button type="button" aria-pressed={activePreset === 'west'} mix={on('click', () => setPresetFn?.('west'))}>
-              West
-            </button>
-            <button type="button" aria-pressed={activePreset === 'north'} mix={on('click', () => setPresetFn?.('north'))}>
-              North Bowl
-            </button>
-            <button type="button" aria-pressed={activePreset === 'oblique'} mix={on('click', () => setPresetFn?.('oblique'))}>
-              Topo
-            </button>
-            <span class="sep" aria-hidden="true"></span>
-            <button type="button" aria-pressed={showZones} mix={on('click', () => toggleZonesFn?.())}>
-              Terrain
-            </button>
-            <button type="button" aria-pressed={showGroomed} mix={on('click', () => toggleGroomedFn?.())}>
-              Groomed
-            </button>
-            <button type="button" aria-pressed={showSlope} mix={on('click', () => toggleSlopeFn?.())}>
-              Slope 30°+
-            </button>
+          <div class="hud-controls" role="radiogroup" aria-label="Map overlay" mix={ref((node) => (controlsEl = node))}>
+            {LAYERS.map(([mode, label]) => (
+              <label key={mode}>
+                <input
+                  type="radio"
+                  name="mountain-overlay"
+                  value={mode}
+                  checked={layer === mode}
+                  disabled={mode === 'zones' ? !handle.props.zones.length : usesRunReport(mode) && !grooming}
+                  mix={on('change', () => setLayerFn?.(mode))}
+                />
+                {label}
+              </label>
+            ))}
           </div>
 
           <div class="hud-zoom" role="group" aria-label="Viewport controls">
@@ -1425,13 +1511,34 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </button>
           </div>
 
-          <div class="drag-hint" aria-hidden="true">
-            Drag to orbit · Scroll to zoom
-          </div>
+          {statusMode && grooming ? (
+            <select
+              class="run-picker"
+              aria-label="Run status by section"
+              mix={on('change', (event) => selectRunFn?.(event.currentTarget.value))}
+            >
+              <option value="" selected={!selected}>Tap a run or choose a section</option>
+              {RUN_CHOICES.map(([name, i]) => (
+                <option key={i} value={name} selected={selected === name}>
+                  {grooming.runs[i]?.status} · {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div class="drag-hint" aria-hidden="true">
+              Drag to orbit · Scroll to zoom
+            </div>
+          )}
         </div>
 
         <div class="legend">
-          {showZones ? (
+          {statusMode ? (
+            (Object.keys(statusColors) as RunStatus[]).map((status) => (
+              <span key={status} class="status-key">
+                <em data-status={status} style={{ color: statusColors[status] }}></em>{status}
+              </span>
+            ))
+          ) : showZones ? (
             <>
               <span class="open">
                 <i></i>Open
@@ -1442,18 +1549,19 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </>
           ) : null}
           <span class="lift-key">
-            <em></em>Lifts
+            <em style={statusMode ? { background: 'var(--ink-2)' } : undefined}></em>Lifts
           </span>
-          <span class="tree-key">
-            <em></em>Trees
-          </span>
-          <span class="run-key">
-            <em></em>Ski runs
-          </span>
-          {showGroomed ? (
+          {!statusMode ? (
+            <>
+              <span class="tree-key"><em></em>Trees</span>
+              <span class="run-key"><em></em>Ski runs</span>
+            </>
+          ) : null}
+          {!grooming ? <span>Run status unavailable</span> : null}
+          {layer === 'groomed' ? (
             <span class="groom-key">
               <em></em>
-              {grooming ? `${grooming.groomedCount} of ${grooming.totalCount} groomed` : 'Groomed'}
+              {grooming ? `${grooming.groomedCount} of ${grooming.totalCount} sections groomed` : 'Groomed'}
             </span>
           ) : null}
           {hasOccluded ? (
@@ -1461,8 +1569,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               <em></em>Behind ridge
             </span>
           ) : null}
-          {showZones ? <span>{summary}</span> : null}
-          <a class="more" href={reportUrl} target="_blank" rel="noopener">
+          {showZones ? <span>Zones · {summary}</span> : null}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+          <a class="more" href={usesRunReport(layer) ? grooming?.source : reportUrl} target="_blank" rel="noopener">
             Resort report <ChevronRight />
           </a>
         </div>

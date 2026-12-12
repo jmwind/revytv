@@ -77,6 +77,23 @@ The server refreshes the [MIN feed](https://avalanche.ca/api-docs) on page reque
 20 minutes or at the start of a new local day. If a refresh fails, it labels cached data
 as stale and stops serving it after six hours.
 
+## Mount Mackenzie in 3D
+
+Open [Terrain & alpine zones](http://localhost:3000/#terrain) and choose **Flyover**
+for a 48-second circuit of the summit. The tour traces six run sections and outlines
+two glades. Pause to see the entire visible highlight. The tour restores the previous
+overlay when it ends. Drag or use the arrow keys to orbit, scroll or pinch to
+zoom, and double-click the resort to centre on a location. In Run status, tap a trail
+to inspect it. Reset view restores the village-to-summit framing.
+
+The 3D scene uses an archived winter pass. The resort supplies current run and zone
+reports separately. Vertical relief is exaggerated by 12% for presentation. The
+approximate slope overlay compensates for that exaggeration and uses bare ground
+elevations. The map is intended for orientation only.
+
+The [terrain build notes](scripts/terrain/README.md) document the imagery, elevation
+sources and offline process. All map assets are served locally from `public/terrain`.
+
 ## Deploying
 
 Vercel. `vercel.json` rewrites every path to `api/index.js`, which registers the Remix TypeScript

@@ -7,7 +7,7 @@ import { ChevronRight } from './public/icons.tsx'
 
 const style = css({
   display: 'grid',
-  gridTemplateColumns: 'minmax(300px, 1.9fr) minmax(0, 3fr)',
+  gridTemplateColumns: 'minmax(min-content, 1.9fr) minmax(0, 3fr)',
   textDecoration: 'none',
   color: 'inherit',
   overflow: 'hidden',
@@ -72,7 +72,7 @@ const style = css({
   '& .confidence .conf-head b': { color: 'var(--ink)', fontWeight: 600, marginLeft: '4px' },
   '& .confidence ul': { margin: '6px 0 0', paddingLeft: '16px', fontSize: '12px', color: 'var(--ink-2)', lineHeight: 1.45 },
   '& .confidence li + li': { marginTop: '3px' },
-  '& .text': { padding: '16px 22px 14px', display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 },
+  '& .text': { padding: '16px 22px 14px', display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, overflowWrap: 'anywhere' },
   '& .highlight': {
     fontFamily: 'var(--font-serif)',
     fontSize: '17px',
@@ -103,6 +103,7 @@ const style = css({
   '& .problems': { display: 'flex', flexWrap: 'wrap', gap: '6px' },
   '& .problem': {
     display: 'inline-flex',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     gap: '7px',
     padding: '4px 9px',
@@ -136,13 +137,16 @@ const style = css({
     letterSpacing: '0.04em',
     marginLeft: 'auto',
   },
-  '@media (max-width: 720px)': {
-    gridTemplateColumns: '1fr',
+  '@media (max-width: 820px)': {
+    gridTemplateColumns: 'minmax(0, 1fr)',
     '& .ratings': { borderRight: 0, borderBottom: '1px solid var(--rule)' },
+    '& .highlight': { fontSize: '15px' },
+  },
+  '@media (max-width: 440px)': {
+    '& th.day span': { display: 'none' },
     '& td.cell': { minWidth: 0 },
     '& td.cell b': { fontSize: '19px' },
     '& td.cell small': { display: 'none' },
-    '& .highlight': { fontSize: '15px' },
   },
 })
 
@@ -170,8 +174,8 @@ export function AvalancheCard(handle: Handle<{ forecast: AvalancheForecast }>) {
               <tr>
                 <th></th>
                 {f.days.map((d) => (
-                  <th key={d.date} class="day">
-                    {d.label}
+                  <th key={d.date} class="day" aria-label={d.label}>
+                    {d.label.slice(0, 3)}<span>{d.label.slice(3)}</span>
                   </th>
                 ))}
               </tr>

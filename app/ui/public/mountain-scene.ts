@@ -266,8 +266,63 @@ export interface View {
 export function overview(portrait: boolean): View {
   return {
     az: portrait ? -1.56 : -2.17, el: 0.203, dist: portrait ? 9.1 : 8.1,
-    target: new THREE.Vector3(-0.06, 1.08, 0.52),
+    target: new THREE.Vector3(-0.06, 0.94, 0.52),
   }
+}
+
+// Base the lens and initial bearing on the entire panel. A wrapping legend
+// should crop the edges of the viewport without changing magnification.
+export function mountainLens(width: number, height: number, panelHeight: number) {
+  let referenceHeight = Math.max(1, panelHeight - 36)
+  let aspect = width / referenceHeight
+  let degrees = THREE.MathUtils.clamp(52 - 8 * aspect, 34, 43)
+  // Leave at least 34 degrees horizontally even on a tall fullscreen phone.
+  let focalLength = Math.min(
+    referenceHeight / (2 * Math.tan(THREE.MathUtils.degToRad(degrees / 2))),
+    width / (2 * Math.tan(THREE.MathUtils.degToRad(17))),
+  )
+  return {
+    portrait: aspect < 1.28,
+    fov: THREE.MathUtils.radToDeg(2 * Math.atan(height / (2 * focalLength))),
+  }
+}
+
+export const MIN_ZOOM_DIST = 1.25
+const MAX_ZOOM_DIST = 16
+
+export function zoomView(view: View, home: View, factor: number) {
+  let dist = THREE.MathUtils.clamp(view.dist * factor, MIN_ZOOM_DIST, MAX_ZOOM_DIST)
+  // Keep local detail centred until we pull past the overview. Then gradually
+  // bring the resort back into frame regardless of the last focus or pan.
+  let start = Math.max(home.dist, view.dist)
+  if (dist > start) {
+    view.target.lerp(home.target, (dist - start) / (MAX_ZOOM_DIST - start))
+  } else if (view.dist === MAX_ZOOM_DIST && factor > 1) {
+    // A user can still pan at maximum distance, then pull back to recover.
+    view.target.lerp(home.target, Math.min(1, (factor - 1) / 0.2))
+  }
+  view.dist = dist
+}
+
+export function wheelZoom(deltaY: number, mode: number, height: number, pinch: boolean) {
+  let pixels = deltaY * (mode === 1 ? 16 : mode === 2 ? height : 1)
+  return Math.exp(THREE.MathUtils.clamp(pixels * (pinch ? 0.01 : 0.0016), -0.25, 0.25))
+}
+
+// Translate in camera right/up coordinates so a drag follows the pointer
+// even when facing the back bowls or looking straight down.
+export function panView(view: View, dx: number, dy: number, height: number, fov: number) {
+  let scale = 2 * view.dist * Math.tan(THREE.MathUtils.degToRad(fov / 2)) / height
+  let { az, el, target } = view
+  let depth = dy * Math.sin(el)
+  target.x -= (dx * Math.cos(az) + depth * Math.sin(az)) * scale
+  target.y += dy * Math.cos(el) * scale
+  target.z += (dx * Math.sin(az) - depth * Math.cos(az)) * scale
+  target.x = THREE.MathUtils.clamp(target.x, -WIDTH / 2, WIDTH / 2)
+  // The valley floor is in front of the orbit centre. Allow aiming below
+  // its elevation to bring the base into the middle of a low-angle view.
+  target.y = THREE.MathUtils.clamp(target.y, -0.8, 2.8)
+  target.z = THREE.MathUtils.clamp(target.z, -DEPTH / 2, DEPTH / 2)
 }
 
 export function flight(from: View, home: View) {

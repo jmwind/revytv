@@ -4,8 +4,10 @@ import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
 
-import { decodeHeights, DEPTH, flight, latLonToXZ, overview, WIDTH } from '../app/ui/public/mountain-scene.ts'
-import { LANDMARKS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
+import {
+  decodeHeights, DEPTH, flight, latLonToXZ, mountainLens, overview, panView, wheelZoom, WIDTH, zoomView,
+} from '../app/ui/public/mountain-scene.ts'
+import { LANDMARKS, RESORT_LIFTS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
 import { projectStop, tourStops } from '../app/ui/public/run-tour.ts'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
@@ -35,6 +37,68 @@ describe('Mount Mackenzie terrain', () => {
     }
   })
 
+  it('keeps the bearing and pixel scale when an overlay adds a legend row', () => {
+    let plain = mountainLens(556, 424, 460)
+    let status = mountainLens(556, 385, 460)
+    assert.equal(plain.portrait, status.portrait)
+    let scale = (h: number, fov: number) => h / Math.tan(MathUtils.degToRad(fov / 2))
+    assert.ok(Math.abs(scale(424, plain.fov) - scale(385, status.fov)) < 1e-6)
+  })
+
+  it('brings the village, summit and lift terminals back in frame after a close pan', () => {
+    let points = [
+      ...LANDMARKS.map(lm => latLonToXZ(lm.lat, lm.lon)),
+      ...RESORT_LIFTS.flatMap(lift => lift.points.map(p => latLonToXZ(...p))),
+    ]
+    for (let [w, h, panel] of [[918, 429, 490], [356, 385, 460], [390, 770, 844], [810, 300, 360]] as const) {
+      let { fov, portrait } = mountainLens(w, h, panel)
+      let home = overview(portrait)
+      let view = overview(portrait)
+      zoomView(view, home, 0.3)
+      panView(view, 160, -100, h, fov)
+      assert.ok(view.target.distanceTo(home.target) > 0.5)
+      for (let i = 0; i < 16; i++) zoomView(view, home, 1.22)
+      assert.ok(view.target.distanceTo(home.target) < 1e-6)
+      panView(view, 0, -60, h, fov)
+      assert.ok(view.target.y < home.target.y)
+      zoomView(view, home, 1.22)
+      assert.ok(view.target.distanceTo(home.target) < 1e-6)
+      let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
+      for (let az of [home.az, 0, Math.PI / 2, Math.PI]) {
+        for (let el of [home.el, 0.8, 1.45]) {
+          camera.position.setFromSphericalCoords(view.dist, Math.PI / 2 - el, az).add(view.target)
+          camera.lookAt(view.target)
+          camera.updateMatrixWorld()
+          for (let [x, z] of points) {
+            let p = new Vector3(x, grid.height(x, z), z).project(camera)
+            assert.ok(Math.abs(p.x) < 0.85 && Math.abs(p.y) < 0.85, `${w}×${h} at ${az}, ${el}`)
+          }
+        }
+      }
+    }
+  })
+
+  it('pans by the drag distance at the focal plane without changing the orbit', () => {
+    for (let az of [-2.17, 0, 1.5]) {
+      let view = { ...overview(false), az }
+      let point = view.target.clone()
+      panView(view, 45, -33, 440, 36)
+      let camera = new PerspectiveCamera(36, 2)
+      camera.position.setFromSphericalCoords(view.dist, Math.PI / 2 - view.el, view.az).add(view.target)
+      camera.lookAt(view.target)
+      camera.updateMatrixWorld()
+      point.project(camera)
+      assert.ok(Math.abs(point.x * 440 - 45) < 1e-6)
+      assert.ok(Math.abs(point.y * 220 - 33) < 1e-6)
+    }
+  })
+
+  it('ignores horizontal wheel motion and scales zoom with scroll distance', () => {
+    assert.equal(wheelZoom(0, 0, 420, false), 1)
+    assert.equal(wheelZoom(2, 1, 420, false), wheelZoom(32, 0, 420, false))
+    assert.ok(Math.abs(wheelZoom(5, 0, 420, false) ** 10 - wheelZoom(50, 0, 420, false)) < 1e-6)
+  })
+
   it('keeps the flight above the terrain and returns to the initial view in both layouts', () => {
     for (let portrait of [true, false]) {
       let home = overview(portrait)
@@ -55,10 +119,11 @@ describe('Mount Mackenzie terrain', () => {
     let stops = tourStops(grid)
     assert.equal(stops.length, 8)
     assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Tally-Ho Glades'])
-    for (let [w, h] of [[356, 385], [970, 450]] as const) {
-      let home = overview(w / h < 1.28)
+    for (let [w, h, panel] of [[356, 385, 460], [970, 450, 490]] as const) {
+      let { fov, portrait } = mountainLens(w, h, panel)
+      let home = overview(portrait)
       let tour = flight(home, home)
-      let camera = new PerspectiveCamera(MathUtils.clamp(52 - 8 * w / h, 34, 43), w / h, 0.03, 60)
+      let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
       assert.equal(projectStop(stops, 0, grid, camera, w, h), null)
       for (let stop of stops) {
         assert.ok(stop.start > (stops[stop.index - 1]?.end ?? 0))

@@ -82,9 +82,11 @@ as stale and stops serving it after six hours.
 Open [Terrain & alpine zones](http://localhost:3000/#terrain) and choose **Flyover**
 for a 48-second circuit of the summit. The tour traces six run sections and outlines
 two glades. Pause to see the entire visible highlight. The tour restores the previous
-overlay when it ends. Drag or use the arrow keys to orbit, scroll or pinch to
-zoom, and double-click the resort to centre on a location. In Run status, tap a trail
-to inspect it. Reset view restores the village-to-summit framing.
+overlay when it ends. Drag or use the arrow keys to orbit. Choose **Pan map**
+(four arrows) or hold Shift to pan instead. Right-drag and two-finger drag
+also pan. Scroll or pinch to zoom, and double-click the resort to centre on
+a location. In Run status, tap a trail to inspect it. Zooming all the way out
+recentres the resort, and **Reset view** also restores the original angle.
 
 The 3D scene uses an archived winter pass. The resort supplies current run and zone
 reports separately. Vertical relief is exaggerated by 12% for presentation. The

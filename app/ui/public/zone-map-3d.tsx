@@ -3,7 +3,10 @@ import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { RESORT_LIFTS, SKI_RUNS, TERRAIN_BBOX, ZONE_COORDS } from './mackenzie-terrain.ts'
-import { createMountain, flight, latLonToXZ, loadMountain, overview } from './mountain-scene.ts'
+import {
+  createMountain, flight, latLonToXZ, loadMountain, MIN_ZOOM_DIST,
+  mountainLens, overview, panView, wheelZoom, zoomView,
+} from './mountain-scene.ts'
 import { projectStop, STOPS, TOUR_MS, tourStops, type TourHighlight } from './run-tour.ts'
 import { ChevronRight } from './icons.tsx'
 
@@ -49,9 +52,6 @@ export interface ZoneMap3DProps {
   reportUrl: string
 }
 
-const MIN_ZOOM_DIST = 1.25
-const MAX_ZOOM_DIST = 12.2
-
 const CLEAN_LANDMARKS: Array<{ name: string; lat: number; lon: number; ele: number }> = [
   { name: 'Mt. Mackenzie', lat: 50.96385, lon: -118.08939, ele: 2456 },
   { name: 'Village', lat: 50.95832, lon: -118.16318, ele: 512 },
@@ -88,6 +88,7 @@ const style = css({
     touchAction: 'none',
   },
   '& canvas:active': { cursor: 'grabbing' },
+  '& canvas.pan': { cursor: 'move' },
   '& svg.leaders': {
     position: 'absolute',
     inset: 0,
@@ -288,6 +289,7 @@ const style = css({
     transition: 'background-color 140ms var(--ease-out), color 140ms var(--ease-out)',
   },
   '& .hud-zoom button:hover': { color: 'var(--ink)', background: 'var(--panel-2)' },
+  '& .hud-zoom .pan-btn[aria-pressed="true"]': { color: 'var(--route)', background: 'var(--panel-2)' },
   '& .hud-zoom .fs-btn': {
     borderBottom: '1px solid var(--rule-2)',
     marginBottom: '2px',
@@ -643,6 +645,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let layer: TrailLayer = 'none'
   let selected = ''
   let isFullscreen = false
+  let panMode = false
   let pins: ProjectedPin[] = []
   let landmarks: ProjectedLandmark[] = []
   let stageSize = { w: 960, h: 400 }
@@ -753,7 +756,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       // Camera orbit state with smooth damping
       let home = overview(false)
       let cur = { ...home, target: home.target.clone() }
-      let goal = { ...home }
+      let goal = { ...home, target: home.target.clone() }
       let atHome = true
       let tour: ReturnType<typeof flight> | null = null
       let stops = tourStops(grid)
@@ -814,7 +817,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       resetView = () => {
         takeControl()
         atHome = true
-        goal = { ...home }
+        goal = { ...home, target: home.target.clone() }
         cur.az -= 2 * Math.PI * Math.round((cur.az - home.az) / (2 * Math.PI))
         needsRender = true
         scheduleFrame()
@@ -842,7 +845,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       zoomByFn = (factor: number) => {
         takeControl()
-        goal.dist = Math.min(MAX_ZOOM_DIST, Math.max(MIN_ZOOM_DIST, goal.dist * factor))
+        zoomView(goal, home, factor)
         needsRender = true
         scheduleFrame()
       }
@@ -969,7 +972,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           let sy = (-p.y * 0.5 + 0.5) * h
           let isHidden = grid.hidden(camera.position, lm.pos)
           // Hide landmark if it would collide with any zone pin
-          let collides = (sx > w - 100 && sy > h - 130)
+          let collides = (sx > w - 100 && sy > h - 160)
             || nextPins.some((pin) => pin.visible && Math.abs(pin.x - sx) < 140 && Math.abs(pin.y - sy + 26) < 30)
           nextLandmarks.push({
             name: lm.name,
@@ -1036,12 +1039,13 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let w = Math.max(1, Math.round(rect.width))
         let h = Math.max(1, Math.round(rect.height))
         stageSize = { w, h }
-        home = overview(w / h < 1.28)
+        let lens = mountainLens(w, h, sectionEl?.clientHeight ?? h)
+        home = overview(lens.portrait)
         if (atHome) {
           cur = { ...home, target: home.target.clone() }
-          goal = { ...home }
+          goal = { ...home, target: home.target.clone() }
         }
-        camera.fov = THREE.MathUtils.clamp(52 - 8 * (w / h), 34, 43)
+        camera.fov = lens.fov
         camera.aspect = w / h
         camera.updateProjectionMatrix()
         renderer.setSize(w, h, false)
@@ -1049,21 +1053,40 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         scheduleFrame()
       }
 
-      // Bind pointer orbit dragging, wheel zoom, and 2-finger pinch zoom exclusively to <canvas>.
+      // Bind navigation exclusively to the canvas so map controls stay clickable.
       let activePointers = new Map<number, { x: number; y: number }>()
-      let lastPinchDist = 0
       let tap: { x: number; y: number } | null = null
+      let pinch: { x: number; y: number; spread: number; view: typeof goal } | null = null
 
+      function touchPair() {
+        let [a, b] = [...activePointers.values()]
+        if (!a || !b) return null
+        return {
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+          spread: Math.hypot(a.x - b.x, a.y - b.y),
+        }
+      }
+
+      function drag(dx: number, dy: number, pan: boolean) {
+        if (pan) {
+          panView(goal, dx, dy, stageSize.h, camera.fov)
+        } else {
+          goal.az -= dx * 0.0065
+          goal.el = THREE.MathUtils.clamp(goal.el + dy * 0.0055, 0.06, 1.45)
+        }
+        scheduleFrame()
+      }
+
+      let onContextMenu = (e: MouseEvent) => e.preventDefault()
       let onPointerDown = (e: PointerEvent) => {
-        if (e.pointerType === 'mouse' && e.button !== 0) return
+        if ((e.button !== 0 && e.button !== 2) || activePointers.size >= 2) return
         takeControl()
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-        tap = layer === 'status' && activePointers.size === 1 ? { x: e.clientX, y: e.clientY } : null
+        let pair = touchPair()
+        if (pair) pinch = { ...pair, view: { ...goal, target: goal.target.clone() } }
+        tap = layer === 'status' && activePointers.size === 1 && e.button === 0 && !e.shiftKey
+          ? { x: e.clientX, y: e.clientY } : null
         canvasEl?.setPointerCapture(e.pointerId)
-        if (activePointers.size === 2) {
-          let [a, b] = [...activePointers.values()]
-          lastPinchDist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
-        }
       }
       let onPointerMove = (e: PointerEvent) => {
         let prev = activePointers.get(e.pointerId)
@@ -1073,21 +1096,16 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let dy = e.clientY - prev.y
         prev.x = e.clientX
         prev.y = e.clientY
-        if (activePointers.size === 1) {
-          goal.az -= dx * 0.0065
-          goal.el = Math.min(1.18, Math.max(0.14, goal.el + dy * 0.0055))
-          needsRender = true
-          scheduleFrame()
-        } else if (activePointers.size === 2) {
-          let [a, b] = [...activePointers.values()]
-          let dist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
-          if (lastPinchDist > 0 && dist > 0) {
-            goal.dist = Math.min(MAX_ZOOM_DIST, Math.max(MIN_ZOOM_DIST, goal.dist * (lastPinchDist / dist)))
-            needsRender = true
-            scheduleFrame()
-          }
-          lastPinchDist = dist
-        }
+        if (!pinch) return drag(dx, dy, panMode || e.shiftKey || (e.buttons & 2) !== 0)
+
+        // Pointer events arrive one finger at a time. Calculate the entire
+        // gesture from its start to avoid accumulating zoom drift at a limit.
+        let pair = touchPair()
+        if (!pair || !pair.spread || !pinch.spread) return
+        goal.dist = pinch.view.dist
+        goal.target.copy(pinch.view.target)
+        zoomView(goal, home, pinch.spread / pair.spread)
+        drag(pair.x - pinch.x, pair.y - pinch.y, true)
       }
       function pickTerrain(e: MouseEvent) {
         if (!canvasEl) return
@@ -1098,24 +1116,24 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         return raycaster.intersectObject(terrainMesh, false)[0]?.point
       }
       let onPointerUp = (e: PointerEvent) => {
+        if (!activePointers.delete(e.pointerId)) return
+        pinch = null
         if (tap && e.type === 'pointerup') {
           let point = pickTerrain(e)
           let i = point ? nearestRun(point.x, point.z) : -1
           selectRunFn?.(RUN_LABELS[i] ?? '')
         }
         tap = null
-        activePointers.delete(e.pointerId)
-        if (activePointers.size < 2) lastPinchDist = 0
         try {
           canvasEl?.releasePointerCapture(e.pointerId)
         } catch {}
       }
       let onWheel = (e: WheelEvent) => {
         e.preventDefault()
-        zoomByFn?.(e.deltaY > 0 ? 1.09 : 0.91)
+        if (e.deltaY) zoomByFn?.(wheelZoom(e.deltaY, e.deltaMode, stageSize.h, e.ctrlKey))
       }
       let onFocus = (e: MouseEvent) => {
-        if (layer === 'status') return
+        if (layer === 'status' || e.shiftKey || e.button !== 0) return
         let point = pickTerrain(e)
         if (!point) return
         takeControl()
@@ -1124,18 +1142,18 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         goal.el = Math.max(0.36, cur.el)
         scheduleFrame()
       }
-      let orbitKey = (event: KeyboardEvent) => {
+      let navigateKey = (event: KeyboardEvent) => {
         let dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')
         let dy = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown')
         if (!dx && !dy) return
         event.preventDefault()
         takeControl()
-        goal.az += dx * 0.22
-        goal.el = THREE.MathUtils.clamp(goal.el + dy * 0.12, 0.14, 1.18)
-        scheduleFrame()
+        let pan = panMode || event.shiftKey
+        drag(-dx * 34, dy * (pan ? 34 : 22), pan)
       }
 
-      canvasEl.addEventListener('keydown', orbitKey)
+      canvasEl.addEventListener('keydown', navigateKey)
+      canvasEl.addEventListener('contextmenu', onContextMenu)
       canvasEl.addEventListener('dblclick', onFocus)
       canvasEl.addEventListener('pointerdown', onPointerDown)
       canvasEl.addEventListener('pointermove', onPointerMove)
@@ -1167,7 +1185,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       handle.signal.addEventListener('abort', () => {
         if (animFrame) cancelAnimationFrame(animFrame)
-        canvasEl?.removeEventListener('keydown', orbitKey)
+        canvasEl?.removeEventListener('keydown', navigateKey)
+        canvasEl?.removeEventListener('contextmenu', onContextMenu)
         canvasEl?.removeEventListener('dblclick', onFocus)
         canvasEl?.removeEventListener('pointerdown', onPointerDown)
         canvasEl?.removeEventListener('pointermove', onPointerMove)
@@ -1203,7 +1222,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         mix={[style, ref((node) => (sectionEl = node))]}
       >
         <div class="stage" mix={ref((node) => (stageEl = node))}>
-          <canvas tabindex={loading || unavailable ? -1 : 0} aria-label="Mount Mackenzie. Drag or use arrow keys to orbit. Double-click terrain to focus." mix={ref((node) => (canvasEl = node))}></canvas>
+          <canvas
+            class={panMode ? 'pan' : ''}
+            tabindex={loading || unavailable ? -1 : 0}
+            aria-label={`Mount Mackenzie. Drag or use arrow keys to ${panMode ? 'pan' : 'orbit'}. Hold Shift or use two fingers to pan. ${statusMode ? 'Tap a run to inspect it.' : 'Double-click terrain to focus.'}`}
+            mix={ref((node) => (canvasEl = node))}
+          ></canvas>
           {highlight ? tourOverlay(highlight, stageSize, handle.props.zones) : null}
 
           {showZones ? (
@@ -1312,6 +1336,21 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
                 <path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.7 8" />
               </svg>
             </button>
+            <button
+              type="button"
+              class="pan-btn"
+              aria-label="Pan map"
+              aria-pressed={panMode}
+              title={panMode ? 'Return to orbit' : 'Pan map (or hold Shift and drag)'}
+              mix={on('click', () => {
+                panMode = !panMode
+                handle.update()
+              })}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4" />
+              </svg>
+            </button>
             <button type="button" aria-label="Zoom in" mix={on('click', () => zoomByFn?.(0.82))}>
               +
             </button>
@@ -1351,7 +1390,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </select>
           ) : loading || unavailable || flying ? null : (
             <div class="drag-hint" aria-hidden="true">
-              Drag to orbit · Double-click to focus
+              {panMode ? 'Drag to pan · Toggle pan off to orbit' : 'Drag to orbit · Shift-drag to pan'} · Double-click to focus
             </div>
           )}
         </div>

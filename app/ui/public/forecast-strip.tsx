@@ -24,22 +24,23 @@ export interface ForecastDayLite {
 
 // Where the lifts top out, in metres, from the resort's own figures. The forecast's
 // freezing level is read against them. Subpeak is the hike above the Stoke.
-const SUBPEAK = { label: 'Subpeak', m: 2340 }
+const MID_GON = 800
 const ELEVATIONS = [
+  { label: 'Subpeak', m: 2340 },
   { label: 'Stoke', m: 2225 },
   { label: 'Ripper', m: 1960 },
   { label: 'Top Gon', m: 1694 },
-  { label: 'Mid Gon', m: 800 },
+  { label: 'Mid Gon', m: MID_GON },
   { label: 'Village', m: 512 },
 ]
-const LEGEND = [SUBPEAK, ...ELEVATIONS.filter((e) => e.label !== 'Village')]
-const Y_MAX = 2350
-const Y_MIN = 400
-const PLOT_H = 152
+const PLOT_H = 106
+const VALLEY = 400
+const PLOT_MAX = 2550
+const INSET = 8
 
 function elevationY(m: number): number {
-  let clamped = Math.min(Y_MAX, Math.max(Y_MIN, m))
-  return ((Y_MAX - clamped) / (Y_MAX - Y_MIN)) * PLOT_H
+  let clamped = Math.min(PLOT_MAX, Math.max(VALLEY, m))
+  return INSET + ((PLOT_MAX - clamped) / (PLOT_MAX - VALLEY)) * (PLOT_H - 2 * INSET)
 }
 
 const stripStyle = css({
@@ -50,13 +51,11 @@ const stripStyle = css({
     gridTemplateColumns: 'var(--gutter) repeat(var(--cols), minmax(0, 1fr))',
     borderBottom: '1px solid var(--rule)',
   },
-  '& .days .gutter, & .profile .labels': {
+  '& .days .gutter': {
     position: 'sticky',
     left: 0,
     zIndex: 1,
     background: 'var(--panel)',
-  },
-  '& .days .gutter': {
     borderRight: '1px solid var(--rule)',
     padding: '12px 10px',
     fontFamily: 'var(--font-mono)',
@@ -165,7 +164,13 @@ const stripStyle = css({
     marginTop: '3px',
     letterSpacing: '0.01em',
   },
-  '& .fl small': { display: 'none' },
+  // The profile carries the visible desktop values. Keep each button's spoken value.
+  '@media (width > 720px)': {
+    '& .fl': {
+      position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+      whiteSpace: 'nowrap', clipPath: 'inset(50%)',
+    },
+  },
   '& .cumulative': {
     display: 'grid',
     gridTemplateColumns: 'var(--gutter) repeat(var(--cols), minmax(0, 1fr))',
@@ -183,51 +188,53 @@ const stripStyle = css({
   },
   '& .cumulative span:last-child': { fontWeight: 600 },
   '& .day .running': { display: 'none' },
+  '& .profile-heading': {
+    display: 'flex', alignItems: 'center', gap: '18px', padding: '7px 12px 3px',
+    fontFamily: 'var(--font-mono)', fontSize: '10.5px', color: 'var(--ink-2)',
+  },
+  '& .profile-heading b': {
+    color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '0.06em', marginRight: 'auto',
+  },
+  '& .profile-heading span': { display: 'inline-flex', alignItems: 'center', gap: '7px' },
   '& .profile': {
     display: 'grid',
     gridTemplateColumns: 'var(--gutter) minmax(0, 1fr)',
+    fontFamily: 'var(--font-mono)',
+    height: `${PLOT_H}px`,
   },
   '& .profile .labels': {
-    position: 'relative',
-    height: `${PLOT_H}px`,
-    borderRight: '1px solid var(--rule)',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '10px',
-    color: 'var(--ink-3)',
-    overflow: 'hidden',
+    position: 'relative', borderRight: '1px solid var(--rule)', fontSize: '10px', color: 'var(--ink-2)',
   },
   '& .profile .labels span': {
-    position: 'absolute',
-    left: '6px',
-    right: '8px',
-    textAlign: 'right',
-    transform: 'translateY(-50%)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'clip',
-    lineHeight: 1,
+    position: 'absolute', right: '8px', transform: 'translateY(-50%)', whiteSpace: 'nowrap', lineHeight: 1,
   },
-  '& .profile .labels span b': { color: 'var(--ink-2)', fontWeight: 600, marginRight: '4px' },
-  '& .profile svg': { width: '100%', height: `${PLOT_H}px`, display: 'block' },
+  // Subpeak and Stoke are only five pixels apart on this scale.
+  '& .profile .labels span:first-child::after': {
+    content: '""', position: 'absolute', top: '50%', left: '100%', width: '12px',
+    borderTop: '1px solid var(--rule)', transform: 'rotate(45deg)', transformOrigin: 'left',
+  },
+  '& .profile .labels b': { color: 'var(--ink)', fontWeight: 600, marginRight: '4px' },
+  '& .plot': { position: 'relative' },
+  '& .plot svg': { width: '100%', height: '100%', position: 'absolute', inset: 0 },
+  '& .point': {
+    position: 'absolute', transform: 'translate(-50%, -50%)', display: 'grid', placeItems: 'center',
+    color: 'var(--route)', fontSize: '12px', fontWeight: 600, lineHeight: 1.2, whiteSpace: 'nowrap',
+  },
+  '& .marker': {
+    display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%',
+    background: 'var(--route)', boxShadow: '0 0 0 2px var(--panel)',
+  },
+  '& .warm .marker': { background: 'var(--signal)', borderRadius: 0, transform: 'rotate(45deg)' },
+  '& .point.warm': { color: 'var(--signal)' },
+  '& .point .value': {
+    position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: '12px',
+    background: 'var(--panel)', padding: '0 3px',
+  },
+  '& .point.high .value': { bottom: 'auto', top: '12px' },
+  '& .point.missing': { color: 'var(--ink-3)', background: 'var(--panel)' },
   '& .foot-bar': {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '8px 20px',
-    padding: '9px 14px 10px',
-    borderTop: '1px solid var(--rule)',
-    fontFamily: 'var(--font-mono)',
-    color: 'var(--ink-2)',
-    fontSize: '11px',
-  },
-  '& .profile-note': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
-  '& .profile-note i': {
-    display: 'inline-block',
-    width: '12px',
-    height: '10px',
-    background: 'repeating-linear-gradient(45deg, var(--route) 0 1px, var(--route-soft) 1px 4px)',
-    border: '1px solid var(--route)',
+    display: 'none', padding: '9px 14px 10px',
+    fontFamily: 'var(--font-mono)', color: 'var(--ink-2)', fontSize: '11px',
   },
   '& .elevations': {
     display: 'flex',
@@ -243,8 +250,7 @@ const stripStyle = css({
   },
   '& .elevations b': { color: 'var(--ink)', fontWeight: 600 },
   '& .elevations small': { fontSize: '10px', color: 'var(--ink-3)', marginLeft: '1px' },
-  // Phones: one row per period, nothing to scroll sideways. The freezing level is read
-  // against the lifts in words, since the profile chart needs the width.
+  // Phones show one row per period with the elevation key below.
   '@media (max-width: 720px)': {
     '& .days': { display: 'block' },
     '& .cumulative': { display: 'none' },
@@ -252,7 +258,8 @@ const stripStyle = css({
       display: 'block', fontFamily: 'var(--font-mono)', fontSize: '10px',
       letterSpacing: 0, fontWeight: 400, color: 'var(--route)', marginTop: '4px',
     },
-    '& .days .gutter, & .profile, & .profile-note': { display: 'none' },
+    '& .days .gutter, & .profile, & .profile-heading': { display: 'none' },
+    '& .foot-bar': { display: 'block' },
     '& .day': {
       width: '100%',
       display: 'grid',
@@ -395,9 +402,21 @@ export const ForecastStrip = clientEntry(
       let maxSnow = Math.max(...days.map((d) => d.amount || 0), 10)
       let running = 0
       let cumulative = days.map((day) => (running += day.amount))
-      let colW = 1000 / n
       let open = selected != null ? days[selected] : undefined
-      let hatchId = `${handle.id}-fl-hatch`
+      let lineId = `${handle.id}-freezing`
+      let points = days.map(({ freezingLevel: level }, i) => {
+        let metres = level === 'valley bottom' ? VALLEY : level
+        return {
+          x: ((i + 0.5) / n) * 100,
+          y: metres == null ? null : elevationY(metres),
+          warm: metres != null && metres > MID_GON,
+          label: freezingShort(level),
+        }
+      })
+      // Start a new segment after each gap. Missing readings have no implied elevation.
+      let path = points.map(({ x, y }, i) =>
+        y == null ? '' : `${points[i - 1]?.y == null ? 'M' : 'L'}${x} ${y}`,
+      ).join(' ')
 
       return (
         <section aria-labelledby="forecast-heading" mix={stripStyle} style={{ '--cols': n }}>
@@ -410,7 +429,6 @@ export const ForecastStrip = clientEntry(
                 <span>Period</span>
                 <span>Snowfall</span>
                 <span>Revisions</span>
-                <span>Freezing</span>
               </div>
               {days.map((d, i) => {
                 let trend = trendOf(d.history)
@@ -466,95 +484,62 @@ export const ForecastStrip = clientEntry(
               <span>Total (cm)</span>
               {cumulative.map((amount, i) => <span key={i}>{amount}</span>)}
             </div>
-            <div class="profile" aria-hidden="true">
+            <div class="profile-heading">
+              <b>Freezing level</b>
+              <span><i class="marker"></i>Mid Gon or lower (≤{MID_GON} m)</span>
+              <span class="warm"><i class="marker"></i>Above Mid Gon</span>
+            </div>
+            <div class="profile">
               <div class="labels">
                 {ELEVATIONS.map((e) => (
-                  <span key={e.label} style={{ top: `${elevationY(e.m)}px` }}>
-                    <b>{e.m}</b>
+                  <span key={e.label} style={{ top: `${e.label === 'Subpeak' ? INSET : elevationY(e.m)}px` }}>
+                    <b>{e.m}<small class="visually-hidden"> metres </small></b>
                     {e.label}
                   </span>
                 ))}
               </div>
-              <svg viewBox={`0 0 1000 ${PLOT_H}`} preserveAspectRatio="none">
-                <defs>
-                  <pattern id={hatchId} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                    <line x1="0" y1="0" x2="0" y2="8" stroke="var(--route)" stroke-width="1" stroke-opacity="0.22" />
-                  </pattern>
-                </defs>
-                {days.map((d, i) => {
-                  if (d.freezingLevel == null) {
-                    // No freezing level reported: a dashed tick at the base so the column is not mistaken for "very high".
-                    return (
-                      <line
-                        key={`nofl-${i}`}
-                        x1={i * colW + 4}
-                        x2={(i + 1) * colW - 4}
-                        y1={PLOT_H - 2}
-                        y2={PLOT_H - 2}
-                        stroke="var(--ink-3)"
-                        stroke-width="1.5"
-                        stroke-dasharray="3 3"
-                        vector-effect="non-scaling-stroke"
-                      />
-                    )
-                  }
-                  let fl = d.freezingLevel === 'valley bottom' ? Y_MIN : d.freezingLevel
-                  let y = elevationY(fl)
-                  let x = i * colW
-                  return (
-                    <g key={`shade-${i}`}>
-                      <rect x={x} y={0} width={colW} height={y} fill="var(--route-soft)" />
-                      <rect x={x} y={0} width={colW} height={y} fill={`url(#${hatchId})`} />
-                      <line
-                        x1={x + 4}
-                        x2={x + colW - 4}
-                        y1={y}
-                        y2={y}
-                        stroke="var(--route)"
-                        stroke-width="2"
-                        vector-effect="non-scaling-stroke"
-                      />
-                    </g>
-                  )
-                })}
-                {ELEVATIONS.map((e) => (
-                  <line
-                    key={e.label}
-                    x1="0"
-                    x2="1000"
-                    y1={elevationY(e.m)}
-                    y2={elevationY(e.m)}
-                    stroke={e.label === 'Stoke' || e.label === 'Village' ? 'var(--rule)' : 'var(--ink-3)'}
-                    stroke-dasharray={e.label === 'Stoke' || e.label === 'Village' ? undefined : '2 4'}
-                    stroke-width="1"
-                    stroke-opacity={e.label === 'Stoke' || e.label === 'Village' ? 0.9 : 0.45}
-                    vector-effect="non-scaling-stroke"
-                  />
-                ))}
-                {days.map((_, i) =>
-                  i === 0 ? null : (
+              <div class="plot" aria-hidden="true">
+                <svg viewBox={`0 0 100 ${PLOT_H}`} preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id={lineId} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2={PLOT_H}>
+                      <stop offset={elevationY(MID_GON) / PLOT_H} stop-color="var(--signal)" />
+                      <stop offset={elevationY(MID_GON) / PLOT_H} stop-color="var(--route)" />
+                    </linearGradient>
+                  </defs>
+                  {ELEVATIONS.map((e) => (
                     <line
-                      key={`sep-${i}`}
-                      x1={i * colW}
-                      x2={i * colW}
-                      y1="0"
-                      y2={PLOT_H}
-                      stroke="var(--rule-2)"
-                      stroke-width="1"
+                      key={e.label}
+                      x1="0" x2="100" y1={elevationY(e.m)} y2={elevationY(e.m)}
+                      stroke={e.m === MID_GON ? 'var(--ink-3)' : 'var(--rule)'}
+                      stroke-dasharray={e.m === MID_GON ? '4 4' : '2 4'}
+                      stroke-opacity={e.m === MID_GON ? 0.75 : 0.65}
                       vector-effect="non-scaling-stroke"
                     />
-                  ),
-                )}
-              </svg>
+                  ))}
+                  <path d={path} fill="none" stroke={`url(#${lineId})`} stroke-width="2.5"
+                    stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                </svg>
+                {points.map(({ x, y, warm, label }, i) => (
+                  <span
+                    key={i}
+                    class={`point${warm ? ' warm' : ''}${y == null ? ' missing' : y < 32 ? ' high' : ''}`}
+                    style={{ left: `${x}%`, top: `${y ?? PLOT_H / 2}px` }}
+                  >
+                    {y == null ? '–' : (
+                      <>
+                        <i class="marker"></i>
+                        <span class="value">{label}</span>
+                      </>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
           <div class="foot-bar">
-            <span class="profile-note">
-              <i></i>Snowing above the freezing level
-            </span>
             <div class="elevations">
               <span class="key">Datum</span>
-              {LEGEND.map((e) => (
+              {ELEVATIONS.filter((e) => e.label !== 'Village').map((e) => (
                 <span key={e.label}>
                   <b>{e.m}</b>
                   <small>m</small> {e.label}

@@ -53,10 +53,10 @@ horizontally with snap. Cameras are a 4-up (2-up under 900px) grid separated by 
 
 ## Signature move
 
-Freezing level drawn against the resort's elevations: a profile strip under the ten-day
-forecast with hairlines at 2225 Summit, 1950 Ripper, 1713 Top Gon, 800 Mid Gon, 512 Village.
-Each day's column shades `--route-soft` from the top down to its freezing level and marks the
-level with a 2px `--route` line; "valley bottom" shades the whole column.
+The desktop freezing level follows a single line below the forecast. Label each reading
+under its period and draw guides at Subpeak, Stoke, Ripper, Top Gon, Mid Gon and Village.
+Use cobalt circles at or below Mid Gon (800 m) and vermilion diamonds above it.
+Mark valley bottom as “Valley” and break the line wherever a reading is missing.
 
 Historical ranges are hatched (45° 1px `--ink-3` lines at 55% opacity, 6px pitch) with a
 `--rule` outline; the mean is a dashed `--ink-2` line; the current season is `--route` at 2–2.5px

@@ -38,7 +38,7 @@ export function decodeHeights(bytes: ArrayBuffer, lite = false) {
   }
   let region = decode(regionCells)
   let resort = decode(resortCells)
-  function height(x: number, z: number, outer = false) {
+  function height(x: number, z: number, outer = false, onMesh = false) {
     let local = !outer && Math.abs(x) <= WIDTH/2 && Math.abs(z) <= DEPTH/2
     let grid = local ? resort : region
     let size = local ? resortCells : regionCells
@@ -49,6 +49,15 @@ export function decodeHeights(bytes: ArrayBuffer, lite = false) {
     let row = Math.min(size - 1, Math.floor(v))
     let a = row * (size + 1) + col
     let b = a + size + 1
+    // For ski contact use the actual PlaneGeometry triangle. A smoothed
+    // bilinear height can leave skis floating above a coarse phone mesh.
+    if (onMesh) {
+      let dx = u - col, dz = v - row
+      let nw = grid[a]!, ne = grid[a + 1]!, sw = grid[b]!, se = grid[b + 1]!
+      return dx + dz <= 1
+        ? nw + dx * (ne - nw) + dz * (sw - nw)
+        : se + (1 - dx) * (sw - se) + (1 - dz) * (ne - se)
+    }
     return lerp(
       lerp(grid[a]!, grid[a+1]!, u - col),
       lerp(grid[b]!, grid[b+1]!, u - col),
@@ -75,7 +84,8 @@ export function decodeHeights(bytes: ArrayBuffer, lite = false) {
     }
     return false
   }
-  return { region, resort, regionCells, resortCells, height, hidden }
+  let surfaceHeight = (x: number, z: number) => height(x, z, false, true)
+  return { region, resort, regionCells, resortCells, height, surfaceHeight, hidden }
 }
 
 export type Network = { saveData?: boolean; effectiveType?: string; downlink?: number }

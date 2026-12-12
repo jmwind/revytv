@@ -111,7 +111,7 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
 
 // Combine the pieces once per model, then instance each finish separately
 // so the cabin paint doesn't tint the glass, hardware or trim.
-function parts(textured = false) {
+export function modelParts(textured = false) {
   let pieces: THREE.BufferGeometry[] = []
   function add(geometry: THREE.BufferGeometry, tint: number, at: THREE.Vector3, yaw = 0) {
     geometry.rotateY(yaw).translate(at.x, at.y, at.z)
@@ -167,7 +167,7 @@ function cabinArtwork() {
 
 // Local +Z is the travel direction. The origin is the grip on the cable.
 function carrier(paint: number | null) {
-  let { box, add, build } = parts(paint !== null)
+  let { box, add, build } = modelParts(paint !== null)
   if (paint !== null) {
     // The end windows bow out at the waist, then taper into a narrow sill.
     // Each row gives the drop from the rope, half-width and half-depth.
@@ -237,7 +237,7 @@ export function createLifts(grid: Ground, lite = false) {
   sun.position.set(-3, 8, 4)
   group.add(sun, new THREE.HemisphereLight(0xe4efff, 0xc4d2e5, 1.9))
   let circuits = RESORT_LIFTS.map(lift => liftCircuit(lift, grid))
-  let structure = parts()
+  let structure = modelParts()
   for (let { towers, rope, cabin, offset } of circuits) {
     structure.add(new THREE.TubeGeometry(rope, rope.points.length * 6, 0.004 * liftScale, 5, true), charcoal, new Vector3())
     for (let { point, yaw, station, ground, side } of towers) {
@@ -304,7 +304,7 @@ export function createLifts(grid: Ground, lite = false) {
   }
   update(0)
 
-  // Project only the lift silhouettes from the sun onto the existing snow
+  // Project the animated silhouettes from the sun onto the existing snow
   // shader. No second terrain pass or shadow work when the camera alone moves.
   let lightView = new THREE.OrthographicCamera(-3.6, 3.6, 3.6, -3.6, 0.1, 20)
   lightView.position.copy(sun.position)

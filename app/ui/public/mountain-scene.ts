@@ -101,7 +101,8 @@ export function createMountain(
   let uniforms = {
     uLocal: { value: local }, uValley: { value: valley }, uOverlay: { value: overlay },
     uLiftShadow: { value: lifts.shadow }, uLightView: { value: lifts.projection },
-    uSlope: { value: false }, uFocus: { value: 6.8 },
+    uSlope: { value: false }, uSlopeMap: { value: null as THREE.Texture | null },
+    uBakedSlope: { value: false }, uFocus: { value: 6.8 },
   }
   // All imagery and canvas overlays are already display-encoded. Blend them
   // in the same space, independent of the dashboard's light/dark theme.
@@ -121,9 +122,9 @@ export function createMountain(
     `,
     fragmentShader: `
       ${skyLight}
-      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow;
+      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow, uSlopeMap;
       varying vec2 vShadow;
-      uniform bool uSlope;
+      uniform bool uSlope, uBakedSlope;
       uniform float uFocus;
       varying vec3 vPoint;
       varying vec3 vNormal;
@@ -136,7 +137,10 @@ export function createMountain(
           vec3 surface = texture2D(uLocal, uv).rgb;
           c = mix(surface, c, smoothstep(0.458, 0.5, edge));
           c *= 1. - vec3(.32, .27, .21) * texture2D(uLiftShadow, vShadow).a;
-          if (uSlope) {
+          if (uBakedSlope) {
+            vec4 band = texture2D(uSlopeMap, uv);
+            c = mix(c, band.rgb, band.a);
+          } else if (uSlope) {
             // Undo the presentation relief for the actual ground angle.
             float deg = degrees(atan(length(vNormal.xz) / ${RELIEF}, max(vNormal.y,0.001)));
             if (deg >= 30.0) {

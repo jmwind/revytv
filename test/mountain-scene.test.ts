@@ -8,8 +8,9 @@ import {
   flight, mountainLens, overview, panView, terrainGeometry, wheelZoom, zoomView,
 } from '../app/ui/public/mountain-scene.ts'
 import { decodeHeights, DEPTH, latLonToXZ, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
-import { LANDMARKS, RESORT_LIFTS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
+import { LANDMARKS, RESORT_LIFTS, SKI_RUNS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
+import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { projectStop, tourStops } from '../app/ui/public/run-tour.ts'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
@@ -130,6 +131,47 @@ describe('Mount Mackenzie terrain', () => {
       }
     }
     lifts.dispose()
+  })
+
+  it('distributes 120 moving skiers on both meshes, with short jumps and repeatable poses', () => {
+    for (let terrain of [grid, mobile]) {
+      let { mesh, update, dispose } = createSkiers(terrain, undefined, terrain === mobile)
+      assert.equal(mesh.count, 120)
+      if (terrain === mobile) assert.ok(mesh.geometry.index!.count * mesh.count / 3 < 8000)
+      let initial = mesh.instanceMatrix.array.slice()
+      let pose = new Matrix4(), pos = new Vector3()
+      let airborne = 0
+      let cells = new Set<string>()
+      update(0.4)
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, pose)
+        pos.setFromMatrixPosition(pose)
+        assert.ok(pos.distanceTo(new Vector3().fromArray(initial, i * 16 + 12)) > 0.005)
+        cells.add([Math.floor(pos.x * 4), Math.floor(pos.z * 4)].join(','))
+        let clearance = pos.y - terrain.surfaceHeight(pos.x, pos.z)
+        assert.ok(clearance > 0 && clearance < 0.018)
+        if (clearance > 0.005) airborne++
+      }
+      assert.ok(airborne > 0 && airborne < 15)
+      assert.ok(cells.size > 50)
+      update(0)
+      assert.deepEqual(mesh.instanceMatrix.array, initial)
+      dispose()
+    }
+  })
+
+  it('skis downhill on mapped lines and skips closed sections and polygon outlines', () => {
+    let report = SKI_RUNS.map((_, i) => ({ status: i % 2 ? 'Closed' as const : 'Open' as const, groomed: false }))
+    let tracks = skiTracks(grid, report)
+    assert.ok(tracks.length > 20)
+    for (let { index, path } of tracks) {
+      assert.equal(report[index]!.status, 'Open')
+      let top = path[0]!, bottom = path.at(-1)!
+      assert.ok(grid.height(top.x, top.z) > grid.height(bottom.x, bottom.z))
+    }
+    let closed = createSkiers(grid, report.map(() => ({ status: 'Closed', groomed: false })))
+    assert.equal(closed.mesh.count, 0)
+    closed.dispose()
   })
 
   it('brings the village, summit and lift terminals back in frame after a close pan', () => {

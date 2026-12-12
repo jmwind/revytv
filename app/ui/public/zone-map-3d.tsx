@@ -216,6 +216,7 @@ const style = css({
   },
   '& .hud-controls': {
     position: 'absolute',
+    touchAction: 'manipulation',
     right: '12px',
     top: '10px',
     zIndex: 6,
@@ -307,6 +308,17 @@ const style = css({
     width: '100vw',
     borderRadius: 0,
     border: 0,
+    // Keep the hit areas below the browser's top-edge fullscreen controls.
+    '& .hud-controls': {
+      top: 'max(36px, calc(env(safe-area-inset-top) + 12px))',
+      right: 'max(16px, calc(env(safe-area-inset-right) + 8px))',
+    },
+    '& .hud-controls > div': { gap: 0 },
+    '& .hud-controls label': {
+      minHeight: '44px', justifyContent: 'center', padding: '8px 12px', fontSize: '11px',
+    },
+    '& .hud-controls input': { width: '16px', height: '16px' },
+    '& .hud-controls label:active': { background: 'var(--route-soft)', color: 'var(--route)' },
   },
   '& .legend .groom-key': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
   '& .legend .groom-key em': {
@@ -431,6 +443,13 @@ const style = css({
     '&:not(.fullscreen) .stage': { flex: '0 0 410px' },
     '& .compass': { top: '80px' },
     '& .stage:has(.pin) .compass': { display: 'none' },
+    '&.fullscreen .hud-controls': {
+      left: 'max(8px, calc(env(safe-area-inset-left) + 8px))',
+      right: 'max(8px, calc(env(safe-area-inset-right) + 8px))',
+      top: 'calc(env(safe-area-inset-top) + 12px)',
+    },
+    '&.fullscreen .hud-controls label': { flex: '1 1 auto', padding: '6px 4px', fontSize: '10px' },
+    '&.fullscreen .compass': { top: 'calc(env(safe-area-inset-top) + 116px)' },
     '& .tour-label': { padding: '5px 7px' },
     '& .tour-label b': { fontSize: '14px' },
     '& .tour-label small': { fontSize: '9px' },
@@ -463,6 +482,27 @@ const style = css({
   },
   '@media (max-width: 365px)': {
     '& .compass': { display: 'none' },
+  },
+  '@media (max-height: 500px)': {
+    // Leave room for both toolbars even with every legend entry enabled.
+    '&.fullscreen .legend': { maxHeight: '22dvh', overflowY: 'auto' },
+    '&.fullscreen .hud-controls': { top: 'calc(env(safe-area-inset-top) + 8px)' },
+    '&.fullscreen .hud-zoom': {
+      right: 'calc(env(safe-area-inset-right) + 8px)',
+      bottom: '6px',
+    },
+  },
+  '@media (max-height: 500px) and (min-width: 520px) and (max-width: 720px)': {
+    '&.fullscreen .hud-controls': { left: 'auto', flexDirection: 'row' },
+    '&.fullscreen .hud-controls > div': { width: 'auto' },
+    '&.fullscreen .hud-controls > div + div': {
+      borderTop: 0, paddingTop: 0, borderLeft: '1px solid var(--rule-2)', paddingLeft: '2px',
+    },
+    '&.fullscreen .hud-controls label': { padding: '6px 8px' },
+    '&.fullscreen .compass': { top: '12px' },
+  },
+  '@media (max-height: 360px) and (max-width: 519px)': {
+    '&.fullscreen .hud-controls': { right: 'calc(env(safe-area-inset-right) + 46px)' },
   },
 })
 
@@ -780,7 +820,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let raycaster = new THREE.Raycaster()
       let needsRender = true
       let animFrame = 0
-      let visible = true
+      // The page intersection can go stale when the browser promotes the
+      // section to fullscreen. Always draw layer changes in the expanded view.
+      let inViewport = true
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
@@ -1041,7 +1083,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function renderFrame(now: number) {
         animFrame = 0
-        if (!visible) return
+        if (!inViewport && !isFullscreen) return
 
         if (tour && !paused) {
           if (previous) elapsed += Math.min(now - previous, 100)
@@ -1090,7 +1132,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       }
 
       function scheduleFrame() {
-        if (!animFrame && visible) {
+        if (!animFrame && (inViewport || isFullscreen)) {
           animFrame = requestAnimationFrame(renderFrame)
         }
       }
@@ -1228,9 +1270,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       resizeObserver.observe(stageEl)
 
       let intersection = new IntersectionObserver((entries) => {
-        visible = entries.some((entry) => entry.isIntersecting)
+        inViewport = entries.some((entry) => entry.isIntersecting)
         lastMotionFrame = 0
-        if (visible) {
+        if (inViewport || isFullscreen) {
           needsRender = true
           scheduleFrame()
         }

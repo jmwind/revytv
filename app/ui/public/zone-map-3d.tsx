@@ -643,7 +643,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
     function init([
       data, THREE, mountain, { createLifts }, tourModule, { createSkiers }, { ZONE_COORDS },
-      { buildTrailMapTexture, fillRunPicker, nearestRun },
+      { buildTrailMapTexture, fillRunPicker, nearestRun, runView },
     ]: Awaited<ReturnType<typeof prepare>>) {
       let { createMountain, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
       let { projectStop, LAP, mountainTour, surveyProgress, tourStops } = tourModule
@@ -665,7 +665,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let { grooming } = handle.props
 
-      let trailTex = buildTrailMapTexture(statusColors, THREE, isDark, layers, grooming, selected)
+      let trailTex = buildTrailMapTexture(statusColors, isDark, layers, grooming, selected)
       let slopeTex: THREE.Texture | undefined
       let lifts = createLifts(grid, lite)
       let skiers = createSkiers(grid, grooming?.runs, lite)
@@ -694,6 +694,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let cur = { ...home, target: home.target.clone() }
       let goal = { ...home, target: home.target.clone() }
       let atHome = true
+      let framingRun = false
+      let transition: { from: typeof cur; start: number } | null = null
       let tour: ReturnType<typeof mountainTour> | null = null
       let stops = tourStops(grid)
       let priorLayers = layers
@@ -708,7 +710,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
-          let nextTex = buildTrailMapTexture(statusColors, THREE, isDark, layers, grooming, selected)
+          let nextTex = buildTrailMapTexture(statusColors, isDark, layers, grooming, selected)
           trailTex.dispose()
           trailTex = nextTex
         }
@@ -748,17 +750,37 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (grooming && !node.options.length) fillRunPicker(node, grooming)
         node.value = selected
       }
+      function frameSelection(animate: boolean) {
+        let toolbarBottom = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight : 0
+        let view = runView(selected, grid, cur.az, stageSize.w, stageSize.h, camera.fov, toolbarBottom)
+        if (!view) return
+        atHome = false
+        framingRun = true
+        goal = view
+        transition = animate && !reducedMotion.matches
+          ? { from: { ...cur, target: cur.target.clone() }, start: performance.now() }
+          : null
+        if (!transition) cur = { ...goal, target: goal.target.clone() }
+        needsRender = true
+        scheduleFrame()
+      }
+
       selectRunFn = (label) => {
-        if (label === selected) return
-        selected = label
-        if (pickerEl) pickerEl.value = label
-        refreshLayer(true)
+        if (label !== selected) {
+          selected = label
+          if (pickerEl) pickerEl.value = label
+          refreshLayer(true)
+        }
+        if (label) frameSelection(true)
       }
 
       function displayLayers(next: Layers) {
         let changedRunLayer = layers.runs !== next.runs
         let repaint = changedRunLayer || (layers.slope !== next.slope && usesRunReport(next.runs))
-        if (changedRunLayer) selected = ''
+        if (changedRunLayer) {
+          selected = ''
+          if (framingRun) takeControl()
+        }
         layers = next
         if (layers.slope && lite) void loadSlope()
         refreshLayer(repaint)
@@ -771,6 +793,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function takeControl() {
         atHome = false
+        if (framingRun) {
+          framingRun = false
+          transition = null
+          goal = { ...cur, target: cur.target.clone() }
+        }
         if (!flying) return
         tour = null
         flying = false
@@ -785,8 +812,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       resetView = () => {
         takeControl()
+        if (selected) selectRunFn?.('')
         atHome = true
         goal = { ...home, target: home.target.clone() }
+        if (reducedMotion.matches) cur = { ...home, target: home.target.clone() }
         cur.az -= 2 * Math.PI * Math.round((cur.az - home.az) / (2 * Math.PI))
         needsRender = true
         scheduleFrame()
@@ -794,6 +823,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       fly = () => {
         if (flying) return takeControl()
+        if (framingRun) takeControl()
         priorLayers = layers
         if (layers !== defaults) displayLayers(defaults)
         if (selected) selectRunFn?.('')
@@ -1005,13 +1035,23 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (tourBar) tourBar.style.transform = 'scaleX(' + elapsed % LAP / LAP + ')'
           needsRender = true
         }
+        if (transition) {
+          let { from, start } = transition
+          let t = reducedMotion.matches ? 1 : THREE.MathUtils.smoothstep(now - start, 0, 550)
+          cur.target.lerpVectors(from.target, goal.target, t)
+          cur.az = THREE.MathUtils.lerp(from.az, goal.az, t)
+          cur.el = THREE.MathUtils.lerp(from.el, goal.el, t)
+          cur.dist = THREE.MathUtils.lerp(from.dist, goal.dist, t)
+          if (t === 1) transition = null
+          needsRender = true
+        }
         let ease = 0.16
         let dAz = goal.az - cur.az
         let dEl = goal.el - cur.el
         let dDist = goal.dist - cur.dist
 
         let movingTarget = cur.target.distanceToSquared(goal.target) > 0.000001
-        if (movingTarget || Math.abs(dAz) > 0.0008 || Math.abs(dEl) > 0.0008 || Math.abs(dDist) > 0.001) {
+        if (!transition && (movingTarget || Math.abs(dAz) > 0.0008 || Math.abs(dEl) > 0.0008 || Math.abs(dDist) > 0.001)) {
           cur.target.lerp(goal.target, ease)
           cur.az += dAz * ease
           cur.el += dEl * ease
@@ -1040,7 +1080,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           projectOverlay()
         }
 
-        if (animate || touring || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
+        if (animate || touring || transition || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
           scheduleFrame()
         }
       }
@@ -1071,6 +1111,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         camera.aspect = w / h
         camera.updateProjectionMatrix()
         renderer.setSize(w, h, false)
+        if (framingRun) frameSelection(false)
         needsRender = true
         scheduleFrame()
       }
@@ -1423,7 +1464,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             <select
               class="run-picker"
               aria-label="Run status by section"
-              mix={[ref(mountPicker), on('change', (event) => selectRunFn?.(event.currentTarget.value))]}
+              mix={[ref(mountPicker), on('change', (event) => {
+                let label = event.currentTarget.value
+                if (label) selectRunFn?.(label)
+                else resetView?.()
+              })]}
             />
           ) : loading || unavailable || flying ? null : (
             <div class="drag-hint" aria-hidden="true">

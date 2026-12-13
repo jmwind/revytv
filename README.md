@@ -105,7 +105,8 @@ to take control at the current angle, or choose **Pause** to freeze the scene.
 Drag or use the arrow keys to orbit. Choose **Pan map**
 (four arrows) or hold Shift to pan instead. Right-drag and two-finger drag
 also pan. Scroll or pinch to zoom, and double-click the resort to centre on
-a location. In Run status, tap a trail to inspect it. Zooming all the way out
+a location. In Run status, tap a trail or use **Find a run** to zoom to its full
+section. Drag to take over, or clear the picker to return to the overview. Zooming all the way out
 recentres the resort, and **Reset view** also restores the original angle.
 
 Revelation Gondola, The Stoke, The Ripper and Stellar stay visible on every

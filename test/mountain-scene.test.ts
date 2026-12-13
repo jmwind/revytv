@@ -14,6 +14,7 @@ import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-te
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { LAP, mountainTour, projectStop, surveyProgress, tourStops } from '../app/ui/public/run-tour.ts'
+import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
 import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
@@ -261,6 +262,49 @@ describe('Mount Mackenzie terrain', () => {
     assert.equal(wheelZoom(0, 0, 420, false), 1)
     assert.equal(wheelZoom(2, 1, 420, false), wheelZoom(32, 0, 420, false))
     assert.ok(Math.abs(wheelZoom(5, 0, 420, false) ** 10 - wheelZoom(50, 0, 420, false)) < 1e-6)
+  })
+
+  it('frames every branch of each run between the map controls, including fullscreen', () => {
+    let labels = new Set(RUN_LABELS.filter(Boolean))
+    assert.equal(labels.size, 77)
+    for (let [w, h, panel, toolbar, terrain] of [
+      [1370, 575, 640, 45, grid], [286, 410, 446, 79, mobile],
+      [390, 760, 844, 110, mobile], [800, 295, 375, 55, grid],
+    ] as const) {
+      let { fov, portrait } = mountainLens(w, h, panel)
+      let home = overview(portrait)
+      let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
+      let bearing = home.az - 2 * Math.PI
+      for (let label of labels) {
+        let view = runView(label, terrain, bearing, w, h, fov, toolbar)
+        assert.ok(view, label)
+        let { az, el, dist, target } = view
+        assert.ok(Math.abs(az - bearing) <= Math.PI && dist < home.dist, label)
+        camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
+        camera.lookAt(target)
+        camera.updateMatrixWorld()
+        for (let [i, run] of SKI_RUNS.entries()) {
+          if (RUN_LABELS[i] !== label) continue
+          for (let pair of run.p) {
+            let [x, z] = latLonToXZ(...pair)
+            let point = new Vector3(x, terrain.surfaceHeight(x, z), z)
+            assert.ok(!terrain.hidden(camera.position, point), label)
+            point.project(camera)
+            let y = h * (1 - point.y) / 2
+            assert.ok(Math.abs(point.x) < 0.9 && y > toolbar && y < h - 45, label)
+          }
+        }
+      }
+    }
+  })
+
+  it('zooms only to the tapped section when a name repeats on the mountain', () => {
+    let label = nearestRun(...latLonToXZ(50.9542, -118.1555))
+    assert.equal(label, 'Snow Rodeo · Lower')
+    let focus = (name: string) => runView(name, grid, -2, 1024, 500, 36, 50)
+    assert.equal(focus(''), null)
+    assert.equal(focus('Missing run'), null)
+    assert.ok(focus(label)!.target.distanceTo(focus('Snow Rodeo · Stoke Chair')!.target) > 2)
   })
 
   it('tracks the moving uphill cabin through each lap and hands off zoom without snapping out', () => {

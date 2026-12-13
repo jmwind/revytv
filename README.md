@@ -42,6 +42,12 @@ About and Calendar use plain server-rendered HTML and CSS. Production inlines th
 stylesheet and serves local, fingerprinted WOFF2 fonts. Successful public dashboard,
 season and calendar responses can be reused at the edge for 30 seconds.
 
+On Vercel production deployments, the shared document loads the same-origin
+[Web Analytics](https://vercel.com/docs/analytics) script asynchronously on all five pages.
+See the `revytv` project's Analytics tab for visitors, page views, referrers and devices.
+Local and preview builds skip the script. If moving to a new Vercel project, enable
+Web Analytics there before deploying.
+
 `npm run postinstall` builds the Three.js and shared Remix runtime bundles. If a browser
 component needs another Remix export, add it to `app/actions/public/runtime.ts` and
 rerun the build. Development uses the original Remix modules.

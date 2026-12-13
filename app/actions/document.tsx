@@ -67,6 +67,9 @@ const loadingCSS = `
 
 export const SITE_URL = 'https://truflake.com'
 
+// Remix 3.3 forwards fetchpriority but only declares it for images and links.
+const analyticsScript = { async: true, fetchpriority: 'low', src: '/_vercel/insights/script.js' }
+
 // The link-preview card (public/og.png), rendered from design/og-card.html.
 const OG_IMAGE = { href: `${SITE_URL}/og.png`, width: 1200, height: 630, alt: 'Truflake: Revy snow for nerds. Snow falling over the Revelstoke ridge.' }
 
@@ -134,6 +137,7 @@ export function Document(handle: Handle<DocumentProps>) {
           {inlineCSS ? null : <link rel="stylesheet" href={stylesheetHref} />}
           <style>{'.page-loader { display:none }'}</style>
           {children}
+          {process.env.VERCEL_ENV === 'production' ? <script {...analyticsScript}></script> : null}
         </body>
       </html>
     )

@@ -4,7 +4,7 @@ import { renderToString } from 'remix/component/server'
 import { describe, it } from 'remix/test'
 
 import { AboutPage } from '../app/actions/about-page.tsx'
-import { loadShell } from '../app/actions/document.tsx'
+import { Document, loadShell } from '../app/actions/document.tsx'
 import { routes } from '../app/routes.ts'
 import { Nav } from '../app/ui/nav.tsx'
 import { bustCache, REFRESH_MS, WebcamGrid, WEBCAMS } from '../app/ui/public/webcams.tsx'
@@ -17,7 +17,7 @@ describe('Dashboard loading', () => {
     assert.ok(html.includes('href="/calendar"'))
   })
 
-  it('serves static pages with no client runtime or external stylesheet dependency', async () => {
+  it('serves static pages without the Remix runtime or an external stylesheet dependency', async () => {
     let shell = await loadShell({ staticPage: true })
     assert.equal(shell.scriptEntry, undefined)
     let html = await renderToString(jsx(AboutPage, { shell: { ...shell, inlineCSS: 'body{margin:0}' } }))
@@ -25,6 +25,30 @@ describe('Dashboard loading', () => {
     assert.ok(!html.includes('rel="stylesheet"'))
     assert.ok(!html.includes('type="module"'))
     assert.ok(!html.includes('fonts.googleapis.com'))
+  })
+
+  it('loads one low-priority analytics script only on Vercel production pages', async () => {
+    let original = process.env.VERCEL_ENV
+    let tracker = '/_vercel/insights/script.js'
+    try {
+      for (let environment of ['development', 'preview', 'production']) {
+        process.env.VERCEL_ENV = environment
+        for (let staticPage of [true, false]) {
+          let shell = await loadShell({ staticPage })
+          let html = await renderToString(jsx(Document, { shell, title: 'Truflake', children: 'Snow report' }))
+          let scripts = html.match(/<script\b[^>]*>/g)?.filter(tag => tag.includes(tracker)) ?? []
+          assert.equal(scripts.length, environment === 'production' ? 1 : 0)
+          if (environment === 'production') {
+            assert.ok(scripts[0]?.includes('async'))
+            assert.ok(scripts[0]?.includes('fetchpriority="low"'))
+            assert.ok(html.indexOf(tracker) > html.indexOf('Snow report'))
+          }
+        }
+      }
+    } finally {
+      if (original === undefined) delete process.env.VERCEL_ENV
+      else process.env.VERCEL_ENV = original
+    }
   })
 
   it('reserves camera space without starting downloads during server rendering', async () => {

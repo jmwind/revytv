@@ -19,17 +19,18 @@ export function tourProgress(seconds: number) {
 
 export function mountainTour(lifts: Pick<ReturnType<typeof createLifts>, 'followCabin'>) {
   let cabin: ReturnType<typeof lifts.followCabin> | undefined
-  return (elapsed: number, motion: number, overviewDistance: number): View => {
+  return (elapsed: number, motion: number, distance: number, height: number): View => {
     let t = surveyProgress(elapsed)
-    let distance = overviewDistance * 1.13
-    let target = new THREE.Vector3(-0.45, 0.91, 0.52)
+    // Leave room above the summit for the layer controls in short landscape views.
+    let clearance = THREE.MathUtils.clamp((350 - height) / 300, 0, 0.35)
+    let target = new THREE.Vector3(-0.45, 0.91 + clearance, 0.52)
     let elevation = 0.25
     if (t < 0) {
       cabin ??= lifts.followCabin(motion)
       // Ease out in log distance so the pullback feels smooth at cabin
       // and mountain scale. Match orbital velocity at the end of the intro.
       let progress = THREE.MathUtils.smoothstep(elapsed, 0.8, INTRO)
-      let start = 0.36
+      let start = 0.58
       let dist = start * (distance / start) ** progress
       return {
         az: -Math.PI / 2 + Math.PI * INTRO / LAP * (1 - (elapsed / INTRO) ** 2),

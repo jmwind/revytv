@@ -1034,7 +1034,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (touring) elapsed += dt
         }
         if (tour && (touring || needsRender)) {
-          cur = tour(elapsed, motionTime, home.dist)
+          cur = tour(elapsed, motionTime, home.dist, stageSize.h)
           goal = cur
           if (tourBar) tourBar.style.transform = 'scaleX(' + tourProgress(elapsed) + ')'
           needsRender = true

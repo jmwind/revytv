@@ -314,7 +314,7 @@ describe('Mount Mackenzie terrain', () => {
       let tour = mountainTour(lifts)
       let cabins = lifts.group.children.filter(obj => obj instanceof InstancedMesh).slice(0, 2)
       for (let time of [0, 0.4, 0.8]) {
-        let view = tour(time, time, home.dist)
+        let view = tour(time, time, home.dist, 410)
         let { az, el, dist, target } = view
         let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
         lifts.update(time)
@@ -327,7 +327,7 @@ describe('Mount Mackenzie terrain', () => {
           }
           return false
         }))
-        assert.ok(dist > 0.3 && dist < 0.5 && !ground.hidden(eye, target))
+        assert.ok(dist >= 0.55 && dist <= 0.65 && !ground.hidden(eye, target))
         zoomView(view, home, 1.1)
         assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
       }
@@ -335,7 +335,7 @@ describe('Mount Mackenzie terrain', () => {
     }
   })
 
-  it('pulls back only once and keeps the wide orbit continuous over repeated laps', () => {
+  it('pulls back once to the overview distance and holds it through repeated laps', () => {
     assert.ok(surveyProgress(0) < 0)
     assert.equal(surveyProgress(INTRO), 0)
     assert.equal(surveyProgress(INTRO + LAP), 0)
@@ -349,14 +349,14 @@ describe('Mount Mackenzie terrain', () => {
       let previousDistance = 0
       for (let frame = 0; frame <= (INTRO + 2 * LAP + 1) * 30; frame++) {
         let time = frame / 30
-        let { az, el, dist, target } = tour(time, time, home.dist)
+        let { az, el, dist, target } = tour(time, time, home.dist, 410)
         let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
         if (last) assert.ok(eye.distanceTo(last) < 0.16, 'camera cut at ' + time)
         assert.ok(eye.y > ground.height(eye.x, eye.z), 'below terrain at ' + time)
         assert.ok(dist >= previousDistance, 'zoomed back in at ' + time)
         if (time > INTRO) {
           assert.equal(dist, previousDistance)
-          assert.ok(dist >= home.dist)
+          assert.equal(dist, home.dist)
         }
         previousDistance = dist
         last = eye
@@ -367,7 +367,7 @@ describe('Mount Mackenzie terrain', () => {
 
   it('keeps all twelve highlights in view and clear of ridges on both terrain meshes', () => {
     for (let [w, h, panel, terrain] of [
-      [356, 410, 446, mobile], [800, 295, 375, mobile],
+      [356, 410, 446, mobile], [800, 291, 375, mobile],
       [810, 800, 830, grid], [1370, 575, 640, grid],
     ] as const) {
       let stops = tourStops(terrain)
@@ -383,7 +383,7 @@ describe('Mount Mackenzie terrain', () => {
         assert.ok(stop.start > (stops[stop.index - 1]?.end ?? 0))
         for (let fraction of [0.001, 0.15, 0.5, 0.85, 0.999]) {
           let t = MathUtils.lerp(stop.start, stop.end, fraction)
-          let { az, el, dist, target } = tour(INTRO + t * LAP, 0, home.dist)
+          let { az, el, dist, target } = tour(INTRO + t * LAP, 0, home.dist, h)
           camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
           camera.lookAt(target)
           camera.updateMatrixWorld()
@@ -394,7 +394,7 @@ describe('Mount Mackenzie terrain', () => {
             let screen = point.clone().project(camera)
             assert.ok(Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && Math.abs(screen.z) < 1, stop.name)
           }
-          assert.ok(mark && mark.anchor.y > 50 && mark.anchor.y < h - 50)
+          assert.ok(mark && mark.anchor.y > 64 && mark.anchor.y < h - 50)
           if (fraction === 0.15 && !stop.polygon) {
             let paused = projectStop(stops, t, camera, w, h, true)
             assert.ok(paused && paused.path.length > mark.path.length)

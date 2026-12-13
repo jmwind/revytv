@@ -64,7 +64,7 @@ const gridStyle = css({
     gap: '7px',
   },
   '& figcaption .cam-idx': {
-    color: 'var(--signal)',
+    color: 'var(--route-on-dark)', // The photo scrim stays dark in both themes.
     fontSize: '10px',
     fontWeight: 600,
   },

@@ -2,6 +2,7 @@ import type { ScriptEntry } from 'remix/assets'
 import type { Handle, RemixNode } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
+import { SnowLoader } from '../ui/public/icons.tsx'
 import { getScriptEntry, getStylesheetHref } from '../assets.ts'
 
 export interface Shell {
@@ -14,6 +15,39 @@ export async function loadShell(): Promise<Shell> {
   let [scriptEntry, stylesheetHref] = await Promise.all([getScriptEntry(), getStylesheetHref()])
   return { scriptEntry, stylesheetHref }
 }
+
+// Critical styles for the status that paints before the blocking stylesheets.
+const loadingCSS = `
+  @keyframes snow-arrive { from { opacity:0; visibility:hidden } to { opacity:1; visibility:visible } }
+  /* The waterline follows the 64px logo, with a soft swell halfway up. */
+  @keyframes snow-fill {
+    0% { clip-path:path('M0 51 Q16 41 32 51 T64 51 V64 H0 Z') }
+    50% { clip-path:path('M0 32 Q16 46 32 32 T64 32 V64 H0 Z') }
+    100% { clip-path:path('M0 9 Q16 1 32 9 T64 9 V64 H0 Z') }
+  }
+  .page-loader {
+    position:fixed; inset:0; display:grid; place-items:center; pointer-events:none;
+    background:var(--paper,light-dark(#f2eee6,#0d0e11));
+  }
+  .snow-loader {
+    display:grid; place-items:center; padding:10px; border-radius:50%;
+    color:var(--route,light-dark(#1a4d8f,#78a9ff)); background:var(--panel,transparent);
+    animation:snow-arrive .16s .4s both;
+  }
+  .page-loader .snow-loader { background:none }
+  .snow-loader svg { grid-area:1/1 }
+  .snow-loader .track { opacity:.25 }
+  .snow-loader span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  @media (prefers-reduced-motion:no-preference) {
+    .snow-loader .liquid { animation:snow-fill 1.65s ease-in-out .4s infinite alternate both }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .snow-loader { animation-duration:0s }
+  }
+  @media (scripting:none) {
+    .preview .snow-loader, .video-status { display:none }
+  }
+`
 
 const FONTS_HREF =
   'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap'
@@ -69,8 +103,9 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta name="twitter:image:alt" content={OG_IMAGE.alt} />
           <link rel="preconnect" href="https://fonts.googleapis.com" />
           <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-          <link rel="stylesheet" href={FONTS_HREF} />
-          <link rel="stylesheet" href={shell.stylesheetHref} />
+          <style>{loadingCSS}</style>
+          <link rel="preload" as="style" href={shell.stylesheetHref} />
+          <link rel="preload" as="style" href={FONTS_HREF} />
           {head}
           <ImportMap value={importMap} />
           {preloads.map((preloadHref) => (
@@ -78,7 +113,15 @@ export function Document(handle: Handle<DocumentProps>) {
           ))}
           <script type="module" src={href}></script>
         </head>
-        <body class={bodyClass}>{children}</body>
+        <body class={bodyClass}>
+          {/* Show the status while stylesheets block rendering. Clear it as
+              soon as content can paint, even if the HTML is still streaming. */}
+          <div class="page-loader"><SnowLoader label="Loading Truflake…" /></div>
+          <link rel="stylesheet" href={shell.stylesheetHref} />
+          <link rel="stylesheet" href={FONTS_HREF} />
+          <style>{'.page-loader { display:none }'}</style>
+          {children}
+        </body>
       </html>
     )
   }

@@ -224,8 +224,8 @@ const stripStyle = css({
     display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%',
     background: 'var(--route)', boxShadow: '0 0 0 2px var(--panel)',
   },
-  '& .warm .marker': { background: 'var(--signal)', borderRadius: 0, transform: 'rotate(45deg)' },
-  '& .point.warm': { color: 'var(--signal)' },
+  '& .warm .marker': { background: 'var(--thaw)', borderRadius: 0, transform: 'rotate(45deg)' },
+  '& .point.warm': { color: 'var(--thaw)' },
   '& .point .value': {
     position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: '12px',
     background: 'var(--panel)', padding: '0 3px',
@@ -502,7 +502,7 @@ export const ForecastStrip = clientEntry(
                 <svg viewBox={`0 0 100 ${PLOT_H}`} preserveAspectRatio="none">
                   <defs>
                     <linearGradient id={lineId} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2={PLOT_H}>
-                      <stop offset={elevationY(MID_GON) / PLOT_H} stop-color="var(--signal)" />
+                      <stop offset={elevationY(MID_GON) / PLOT_H} stop-color="var(--thaw)" />
                       <stop offset={elevationY(MID_GON) / PLOT_H} stop-color="var(--route)" />
                     </linearGradient>
                   </defs>

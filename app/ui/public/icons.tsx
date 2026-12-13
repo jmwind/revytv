@@ -16,14 +16,7 @@ export function Snowflake(handle: Handle<{ size?: number; class?: string }>) {
         stroke-width="7"
         stroke-linecap="round"
       >
-        <line x1="50" y1="10" x2="50" y2="90" />
-        <line x1="10" y1="50" x2="90" y2="50" />
-        <line x1="21" y1="21" x2="79" y2="79" />
-        <line x1="79" y1="21" x2="21" y2="79" />
-        <line x1="50" y1="20" x2="40" y2="30" />
-        <line x1="50" y1="20" x2="60" y2="30" />
-        <line x1="50" y1="80" x2="40" y2="70" />
-        <line x1="50" y1="80" x2="60" y2="70" />
+        <path d="M50 10V90M10 50H90M21 21L79 79M79 21L21 79M50 20L40 30M50 20L60 30M50 80L40 70M50 80L60 70" />
       </svg>
     )
   }
@@ -134,4 +127,15 @@ export function Close(handle: Handle<{ size?: number }>) {
       </svg>
     )
   }
+}
+
+// The blue copy fills the pale logo along a gently moving waterline.
+export function SnowLoader(handle: Handle<{ label: string }>) {
+  return () => (
+    <div class="snow-loader" role="status">
+      <Snowflake size={64} class="track" />
+      <Snowflake size={64} class="liquid" />
+      <span>{handle.props.label}</span>
+    </div>
+  )
 }

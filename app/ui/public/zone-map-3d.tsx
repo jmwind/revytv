@@ -5,7 +5,7 @@ import type { Handle } from 'remix/component'
 import { SKI_RUNS, TERRAIN_BBOX, ZONE_COORDS } from './mackenzie-terrain.ts'
 import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
 import type { TourHighlight } from './run-tour.ts'
-import { ChevronRight } from './icons.tsx'
+import { ChevronRight, SnowLoader } from './icons.tsx'
 
 export interface ZoneItem {
   name: string
@@ -71,7 +71,7 @@ const style = css({
     position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview-lite.webp) center / cover',
     display: 'grid', placeItems: 'center',
   },
-  '& .preview span, & .preview button': {
+  '& .preview button': {
     fontFamily: 'var(--font-mono)', fontSize: '11px', padding: '6px 10px',
     background: 'var(--panel)', color: 'var(--ink)',
   },
@@ -703,6 +703,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let pauseTour: (() => void) | null = null
   let fly: (() => void) | null = null
   let loading = true
+  let waitingForView = false
   let unavailable = false
   let retry: (() => void) | null = null
   let slopeState: 'idle' | 'loading' | 'error' = 'idle'
@@ -754,7 +755,14 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       load()
     }
     let start = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return
+      // Don't animate offscreen or spend the indicator's delay before
+      // a visitor scrolls down and starts the terrain download.
+      let deferred = !entries.some((e) => e.isIntersecting)
+      if (deferred !== waitingForView) {
+        waitingForView = deferred
+        handle.update()
+      }
+      if (deferred) return
       start.disconnect()
       load()
     }, { rootMargin: lite ? '160px' : '640px' })
@@ -765,7 +773,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let { createMountain, flight, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
       let { projectStop, TOUR_MS, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
-      loading = false
       let { grid } = data
       let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
 
@@ -1120,7 +1127,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           lifts.castShadows(renderer)
         }
         if (needsRender) updateCamera()
-        if (needsRender || advance) renderer.render(scene, camera)
+        if (needsRender || advance) {
+          renderer.render(scene, camera)
+          // Leave the winter preview in place until the first on-screen draw.
+          loading = false
+        }
         if (needsRender) {
           needsRender = false
           projectOverlay()
@@ -1397,7 +1408,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             <div class="preview">
               {unavailable ? (
                 <button type="button" mix={on('click', () => retry?.())}>Retry 3D map</button>
-              ) : <span>Loading terrain…</span>}
+              ) : waitingForView ? null : <SnowLoader label="Loading Mount Mackenzie…" />}
             </div>
           ) : null}
           <svg class="compass" width="44" height="44" viewBox="0 0 44 44" aria-label="North" mix={ref((node) => (compassEl = node))}>

@@ -31,7 +31,7 @@ const barStyle = css({
     display: 'inline-flex',
     alignItems: 'center',
     alignSelf: 'center',
-    color: 'var(--signal)',
+    color: 'var(--route)',
   },
   '& .brand .wordmark': {
     fontFamily: 'var(--font-serif)',
@@ -79,7 +79,7 @@ const barStyle = css({
   '& ul a:hover': { color: 'var(--ink)', background: 'var(--panel-2)' },
   '& ul a[aria-current="page"]': {
     color: 'var(--ink)',
-    boxShadow: 'inset 0 -2px 0 var(--signal)',
+    boxShadow: 'inset 0 -2px 0 var(--route)',
     borderRadius: 0,
   },
   '& .meta': {

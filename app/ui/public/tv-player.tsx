@@ -1,6 +1,8 @@
 import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { SnowLoader } from './icons.tsx'
+
 export interface Video {
   id: string
   title: string
@@ -40,7 +42,7 @@ interface YTNamespace {
       height?: string
       videoId?: string
       playerVars?: Record<string, string | number>
-      events?: Record<string, (event: { target: YTPlayer }) => void>
+      events?: Record<string, (event: { target: YTPlayer; data?: number }) => void>
     },
   ) => YTPlayer
 }
@@ -56,6 +58,11 @@ const style = css({
   position: 'absolute',
   inset: 0,
   '& .frame': { position: 'absolute', inset: 0, overflow: 'hidden', background: '#000' },
+  '& .video-status': {
+    position: 'absolute', inset: '0 0 120px', display: 'grid', placeItems: 'center',
+    pointerEvents: 'none', zIndex: 1,
+  },
+  '& .video-status span': { background: 'var(--panel)', color: 'var(--ink)', padding: '8px 12px' },
   '& .frame iframe, & .frame > div': {
     position: 'absolute',
     top: '50%',
@@ -136,6 +143,15 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
   let menuOpen = false
   let tickerHidden = false
   let frame: HTMLDivElement | undefined
+  let startup: 'loading' | 'playing' | 'failed' = 'loading'
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function finishStartup(state: 'playing' | 'failed') {
+    if (handle.signal.aborted || startup === state) return
+    clearTimeout(timer)
+    startup = state
+    handle.update()
+  }
 
   let ids = (start: number) => {
     let all = handle.props.playlist.map((v) => v.id)
@@ -151,7 +167,7 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
   }
 
   let createPlayer = () => {
-    if (!window.YT || !frame) return
+    if (handle.signal.aborted || !window.YT || !frame) return
     let list = ids(current)
     let host = document.createElement('div')
     frame.replaceChildren(host)
@@ -179,7 +195,12 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
           e.target.playVideo()
         },
         onApiChange: hideCaptions,
-        onStateChange: hideCaptions,
+        onStateChange: (event) => {
+          hideCaptions()
+          // Wait for playback. The player can be ready while still buffering.
+          if (event.data === 1) finishStartup('playing')
+        },
+        onError: () => finishStartup('failed'),
       },
     })
   }
@@ -196,6 +217,8 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
     applyTicker()
     handle.update()
 
+    timer = setTimeout(() => finishStartup('failed'), 45_000)
+    handle.signal.addEventListener('abort', () => clearTimeout(timer))
     if (window.YT?.Player) {
       createPlayer()
     } else {
@@ -204,6 +227,7 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
         let tag = document.createElement('script')
         tag.id = 'youtube-iframe-api'
         tag.src = 'https://www.youtube.com/iframe_api'
+        tag.addEventListener('error', () => finishStartup('failed'), { signal: handle.signal })
         document.head.appendChild(tag)
       }
     }
@@ -235,6 +259,13 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
   return () => (
     <div mix={style}>
       <div class="frame" aria-hidden="true" mix={ref((node) => (frame = node))}></div>
+      {startup !== 'playing' ? (
+        <div class="video-status">
+          {startup === 'failed'
+            ? <span role="status">Video unavailable</span>
+            : <SnowLoader label="Loading mountain TV…" />}
+        </div>
+      ) : null}
       <div class="menu" data-open={menuOpen ? '' : undefined} mix={ref((node) => (menuEl = node))}>
         <button
           type="button"

@@ -25,13 +25,13 @@
     --grid-dot: light-dark(rgb(23 22 20 / 0.065), rgb(235 231 223 / 0.055));
 
     /* Survey Cobalt: primary technical ink (season curve, freezing line, links, focus). */
-    --route: light-dark(#1a4d8f, #78a9ff);
+    --route-on-dark: #78a9ff;
+    --route: light-dark(#1a4d8f, var(--route-on-dark));
     --route-ink: light-dark(#faf8f3, #0d0e11);
     --route-soft: light-dark(rgb(26 77 143 / 0.11), rgb(120 169 255 / 0.14));
 
-    /* Alpine Vermilion: restrained instrument pinpoint (folio indices, active datum). */
-    --signal: light-dark(#c44525, #ef6f4e);
-    --signal-soft: light-dark(rgb(196 69 37 / 0.1), rgb(239 111 78 / 0.14));
+    /* Reserve vermilion for freezing levels above Mid Gon. */
+    --thaw: light-dark(#c44525, #ef6f4e);
 
     /* Semantic deltas & snow wash. */
     --up: light-dark(#197351, #54cfa0);

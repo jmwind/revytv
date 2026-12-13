@@ -20,7 +20,7 @@ from one token.
 | `--ink-3` | #6f7682 | #7c8594 | muted captions, axis labels (large/secondary only) |
 | `--rule` | #d9dbd4 | #2a3240 | panel borders, hairline seams |
 | `--rule-2` | #e8e9e3 | #1f2633 | row dividers, chart grid |
-| `--route` | #1d4fd8 | #7aa2ff | the one accent: this season, links, selection, freezing line |
+| `--route` | #1a4d8f | #78a9ff | logo, current page, season highlights, links and selection |
 | `--route-soft` | #e7edfc | #1c2a4a | selected/shaded fills |
 | `--up` / `--down` | #1a7f4b / #c2311f | #5fd39a / #ff7b6b | forecast rose / fell; always paired with an arrow or sign |
 | `--warn` | #a8690f | #f0b84a | unavailable-data notices |
@@ -81,7 +81,8 @@ Nov 1 to Apr 20 axis so they register.
 
 150–300ms, `cubic-bezier(0.16, 1, 0.3, 1)`. Only state changes animate: hover fills, image
 fade-in when loaded, ticker scroll on TV (60s linear), summer quotes cross-fade. Reduced motion
-collapses every transition.
+collapses every transition. Loads over 400ms show the blue snowflake filling with a gentle
+wave. Reduced motion keeps the logo still.
 
 ## TV mode
 

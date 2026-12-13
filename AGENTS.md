@@ -25,6 +25,23 @@ DESIGN.md for the visual system; `.impeccable/surfaces/` for the home page's dir
   tested against HTML fixtures in `test/fixtures/`; refresh a fixture when the resort's markup
   changes and the regexes in `app/server/snow-report.ts` or `historical.ts` need updating.
 - Run `npm run typecheck` and `npm test` before finishing.
+- Once the requested work is complete and local checks pass, commit the task's changes
+  and push the current branch to its remote without waiting for a separate request.
+  Leave unrelated changes untouched and verify the push succeeded.
+
+## Performance
+
+Keep Truflake fast and lean on a phone in the lift line with one bar of 4G.
+Always test performance for changes that affect the running app. Measure the affected
+path before and after under comparable conditions, then report the numbers and any
+limits of the test. Investigate regressions before calling the work done.
+
+- For page loads, check cold and warm visits, including throttled mobile. Compare time
+  to useful content, compressed bytes and request counts.
+- For animation and 3D, check frame times and FPS during interaction, plus idle and
+  offscreen work. For server changes, check response times and upstream calls.
+- Avoid unnecessary dependencies, downloads and background work. Keep heavy features
+  off the initial load path until they are needed.
 
 ## Data model
 

@@ -10,6 +10,7 @@ newsreader.woff2 https://fonts.gstatic.com/s/newsreader/v26/cY9VfjOCX1hbuyalUrK4
 These are Latin WOFF2 subsets of the Google Fonts sources above. See the
 corresponding OFL files for copyright and license terms. FontTools removed
 hinting and unused layout features, keeping kerning, ligatures and tabular
-figures. Variable axes are limited to the weights used here (Newsreader
-400–500, JetBrains Mono 400–600). The condensed cuts cover numeric readouts
-and units. Newsreader italic covers the tagline and short English quotes.
+figures. JetBrains Mono retains weights 400–600. Newsreader is instanced at
+400 for headings and at 500 for the Truflake wordmark (wordmark.woff2).
+The condensed cuts cover numeric readouts and units. Newsreader italic
+covers the tagline and short English quotes. System fonts cover missing glyphs.

@@ -11,7 +11,8 @@
   @font-face { font-family: 'Barlow Semi Condensed'; font-weight: 500; font-display: swap; src: url('./fonts/barlow-cond-500.woff2') format('woff2'); }
   @font-face { font-family: 'Barlow Semi Condensed'; font-weight: 600; font-display: swap; src: url('./fonts/barlow-cond-600.woff2') format('woff2'); }
   @font-face { font-family: 'JetBrains Mono'; font-weight: 400 600; font-display: swap; src: url('./fonts/jetbrains-mono.woff2') format('woff2'); }
-  @font-face { font-family: 'Newsreader'; font-weight: 400 500; font-display: swap; src: url('./fonts/newsreader.woff2') format('woff2'); }
+  @font-face { font-family: 'Newsreader'; font-weight: 400; font-display: swap; src: url('./fonts/newsreader.woff2') format('woff2'); }
+  @font-face { font-family: 'Newsreader'; font-weight: 500; font-display: swap; src: url('./fonts/wordmark.woff2') format('woff2'); }
   @font-face { font-family: 'Newsreader'; font-style: italic; font-weight: 400; font-display: swap; src: url('./fonts/newsreader-italic.woff2') format('woff2'); }
 
   :root {
@@ -69,7 +70,7 @@
 
     /* Three typographic voices: Editorial Serif, Technical Mono, Condensed Data + Sans Body. */
     --font: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    --font-cond: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
+    --font-cond: 'Barlow Semi Condensed', var(--font);
     --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
     --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
@@ -235,6 +236,10 @@
   }
 
   @media (max-width: 640px) {
+    /* Keep the wordmark, figures and instrument labels. Use the phone's
+       body face so three more downloads don't compete with interaction. */
+    :root { --font: system-ui, sans-serif }
+
     .section-head {
       flex-direction: column;
       align-items: flex-start;

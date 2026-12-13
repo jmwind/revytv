@@ -95,11 +95,14 @@ as stale and stops serving it after six hours.
 
 ## Mount Mackenzie in 3D
 
-Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status** and
-**Zones** enabled by default when their reports are available. Choose **Flyover**
-for a 48-second circuit of the summit. The tour traces six run sections and outlines
-two glades. Pause to see the entire visible highlight. The tour restores the previous
-overlay when it ends. Drag or use the arrow keys to orbit. Choose **Pan map**
+Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status**
+when available. **Zones** and **Slope 30°+** start off. Once half the map is visible,
+an 80-second flyover loops from the Revelation Gondola above midstation to a skier
+on a sustained descent when available, then traces six run sections and two glades.
+Reduced motion keeps autoplay off. Scroll away to suspend the tour. Tap the map
+to take control at the current angle, or choose **Pause** to freeze the scene.
+**Flyover** restarts the tour and **Reset view** returns to the overview.
+Drag or use the arrow keys to orbit. Choose **Pan map**
 (four arrows) or hold Shift to pan instead. Right-drag and two-finger drag
 also pan. Scroll or pinch to zoom, and double-click the resort to centre on
 a location. In Run status, tap a trail to inspect it. Zooming all the way out

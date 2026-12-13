@@ -164,7 +164,8 @@ export function createMountain(
             }
           }
           vec4 line = texture2D(uOverlay, uv);
-          c = mix(c, line.rgb, line.a);
+          // Soften the map strokes when a single trail fills the foreground.
+          c = mix(c, line.rgb, line.a * mix(.36, 1., smoothstep(.25, 1.25, uFocus)));
         }
         float d = distance(cameraPosition, vPoint);
         float behind = max(d - uFocus - 1.4, 0.0);
@@ -230,7 +231,8 @@ export const MIN_ZOOM_DIST = 1.25
 const MAX_ZOOM_DIST = 16
 
 export function zoomView(view: View, home: View, factor: number) {
-  let dist = THREE.MathUtils.clamp(view.dist * factor, MIN_ZOOM_DIST, MAX_ZOOM_DIST)
+  // A visitor can take over inside the normal zoom limit during a close pass.
+  let dist = THREE.MathUtils.clamp(view.dist * factor, Math.min(view.dist, MIN_ZOOM_DIST), MAX_ZOOM_DIST)
   // Keep local detail centred until we pull past the overview. Then gradually
   // bring the resort back into frame regardless of the last focus or pan.
   let start = Math.max(home.dist, view.dist)

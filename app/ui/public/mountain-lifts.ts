@@ -138,21 +138,29 @@ export function modelParts(textured = false) {
 // Both cabin finishes share this small glass and lettering texture.
 function cabinArtwork() {
   let canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 256
+  canvas.width = canvas.height = 512
   let ctx = canvas.getContext('2d')!
+  ctx.scale(2, 2)
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, 256, 256)
   let glass = ctx.createLinearGradient(0, 0, 0, 256)
   glass.addColorStop(0, '#30445b')
   glass.addColorStop(0.09, '#637183')
-  glass.addColorStop(0.12, '#354151')
-  glass.addColorStop(0.36, '#1d2936')
+  glass.addColorStop(0.16, '#42617f')
+  glass.addColorStop(0.36, '#93abc0')
   glass.addColorStop(0.38, '#374456')
   glass.addColorStop(0.4, '#182330')
   glass.addColorStop(0.67, '#101621')
   glass.addColorStop(1, '#263346')
   ctx.fillStyle = glass
   ctx.fillRect(32, 0, 224, 256)
+  // A winter ridgeline reflected across the curved end windows.
+  ctx.fillStyle = '#293d52'
+  ctx.fill(new Path2D('M32 94L55 77 72 85 93 70 109 81 136 60 158 83 170 75 195 90 213 72 231 83 256 68V98H32Z'))
+  ctx.fillStyle = '#b9cbda'
+  ctx.fill(new Path2D('M77 83L93 70 102 78 93 75 87 81 88 77ZM110 81L136 60 151 76 135 67 131 76 130 70ZM195 90L213 72 220 79 213 77Z'))
+  ctx.fillStyle = '#0c1829'
+  for (let x of [58, 227]) ctx.fillRect(x, 0, 3, 157)
   ctx.fillStyle = '#fff'
   ctx.fill(new Path2D('M109 200L135 180L177 194L131 194L151 201L136 201L121 190L160 192L136 186Z'))
   ctx.textAlign = 'center'
@@ -275,7 +283,7 @@ export function createLifts(grid: Ground, lite = false) {
   let carriers = circuits.flatMap(({ rope, speed, count, cabin }) =>
     Array.from({ length: count }, (_, i) => ({
       rope, speed, phase: i / count,
-      paint: cabin ? (i === 4 ? gondolaYellow : resortBlue) : null,
+      paint: cabin ? (i === 6 ? gondolaYellow : resortBlue) : null,
     })),
   )
   let fleets = [resortBlue, gondolaYellow, null].map(paint => {
@@ -304,6 +312,18 @@ export function createLifts(grid: Ground, lite = false) {
   }
   update(0)
 
+  // Lock onto the next uphill cabin just above Revelation Lodge. Pick it
+  // once, before the approach, so the camera never hops between carriers.
+  function followCabin(arrival: number) {
+    let { rope, speed, count } = circuits[0]!
+    let phase = Math.ceil((0.19 - arrival * speed) * count) / count
+    return (seconds: number) => {
+      let center = rope.getPointAt((seconds * speed + phase + 1) % 1)
+      center.y -= 0.046 * liftScale
+      return center
+    }
+  }
+
   // Project the animated silhouettes from the sun onto the existing snow
   // shader. No second terrain pass or shadow work when the camera alone moves.
   let lightView = new THREE.OrthographicCamera(-3.6, 3.6, 3.6, -3.6, 0.1, 20)
@@ -330,5 +350,5 @@ export function createLifts(grid: Ground, lite = false) {
     }
     material.dispose()
   }
-  return { group, update, castShadows, shadow: shadow.texture, projection, dispose }
+  return { group, update, followCabin, castShadows, shadow: shadow.texture, projection, dispose }
 }

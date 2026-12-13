@@ -1,9 +1,78 @@
 import * as THREE from './terrain-three.ts'
 
 import { SKI_RUNS } from './mackenzie-terrain.ts'
+import type { createLifts } from './mountain-lifts.ts'
+import type { createSkiers } from './mountain-skiers.ts'
+import { flight, type View } from './mountain-scene.ts'
 import { latLonToXZ, type decodeHeights } from './terrain-data.ts'
 
-export const TOUR_MS = 48_000
+const ASCENT = 24
+const SURVEY = 48
+const RETURN = 8
+export const LAP = ASCENT + SURVEY + RETURN
+
+// Ease in orbit space so a press anywhere along the route can immediately
+// take over. Interpolate magnification geometrically across the long pullbacks.
+function blend(a: View, b: View, amount: number): View {
+  let { lerp } = THREE.MathUtils
+  let dist = a.dist * (b.dist / a.dist) ** amount
+  // Move the focus in proportion to the visible area. At cabin scale even
+  // a small fraction of the trip across the valley fills the whole frame.
+  let travel = a.dist === b.dist ? amount : (dist - a.dist) / (b.dist - a.dist)
+  return {
+    az: a.az + Math.atan2(Math.sin(b.az - a.az), Math.cos(b.az - a.az)) * amount,
+    el: lerp(a.el, b.el, amount),
+    dist,
+    target: a.target.lerp(b.target, travel),
+  }
+}
+
+export function mountainTour(
+  home: View, lifts: Pick<ReturnType<typeof createLifts>, 'followCabin'>,
+  skiers: Pick<ReturnType<typeof createSkiers>, 'followSkier'>,
+) {
+  let survey = flight(home, home)
+  let cabin: ReturnType<typeof lifts.followCabin> | undefined
+  let skier: ReturnType<typeof skiers.followSkier> | undefined
+  let { smoothstep } = THREE.MathUtils
+  return (elapsed: number, motion: number) => {
+    let seconds = elapsed % LAP
+    // The approach and the next ascent share one moving target across zero.
+    let t = seconds >= ASCENT + SURVEY ? seconds - LAP : seconds
+    if (t < 10) {
+      cabin ??= lifts.followCabin(motion - t)
+      let sweep = smoothstep(t, 0, 7)
+      let view = {
+        az: -1.22 - 0.83 * sweep, el: -0.19 + 0.37 * sweep,
+        dist: 0.154 + 0.15 * sweep, target: cabin(motion),
+      }
+      if (t < 0) return blend(survey(1), view, smoothstep(t, -RETURN, 0))
+      if (t < 4) return view
+      return blend(view, approach(), smoothstep(t, 4, 10))
+    }
+    cabin = undefined
+    if (t < ASCENT) {
+      if (skier === undefined) skier = skiers.followSkier(motion, ASCENT - 10)
+      let pass = skier ? {
+        target: skier(motion), az: -0.42 - smoothstep(t, 13, 21),
+        el: 0.39, dist: 0.34,
+      } : approach()
+      if (t < 15) return blend(approach(), pass, smoothstep(t, 10, 15))
+      if (t < 18) return pass
+      return blend(pass, survey(0), smoothstep(t, 18, ASCENT))
+    }
+    skier = undefined
+    return survey(surveyProgress(seconds))
+  }
+}
+
+function approach(): View {
+  return { az: -1.58, el: 0.36, dist: 1.84, target: new THREE.Vector3(-0.53, 1.37, 0.76) }
+}
+
+export function surveyProgress(seconds: number) {
+  return (seconds % LAP - ASCENT) / SURVEY
+}
 
 // Fractions of the camera spline. Use the section or start of a mapped line
 // to distinguish runs with multiple branches. Leave the summit pass clear.

@@ -19,7 +19,6 @@ const LAYERS = [
 ] as const
 type TrailLayer = (typeof LAYERS)[number][0]
 export type Layers = { runs: TrailLayer; zones: boolean; slope: boolean }
-const noLayers: Layers = { runs: 'none', zones: false, slope: false }
 
 function usesRunReport(layer: TrailLayer) {
   return layer === 'status' || layer === 'groomed'
@@ -369,6 +368,7 @@ const style = css({
   '& .tour-label span': { fontSize: '12px', fontWeight: 600 },
   '& .tour-time': {
     position: 'absolute', bottom: 0, left: 0, height: '3px', background: '#ffce54', pointerEvents: 'none',
+    width: '100%', transformOrigin: 'left', transform: 'scaleX(0)',
   },
   '& .drag-hint': {
     position: 'absolute',
@@ -558,11 +558,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let canvasEl: HTMLCanvasElement | undefined
   let compassEl: SVGSVGElement | undefined
   let resetView: (() => void) | null = null
+  let autoplay = true
   let flying = false
   let paused = false
   let motion = false
   let toggleMotion: (() => void) | null = null
-  let tourTime = 0
+  let tourBar: HTMLDivElement | undefined
   let highlight: TourHighlight = null
   let pauseTour: (() => void) | null = null
   let fly: (() => void) | null = null
@@ -571,11 +572,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let unavailable = false
   let retry: (() => void) | null = null
   let slopeState: 'idle' | 'loading' | 'error' = 'idle'
-  let layers: Layers = {
+  const defaults: Layers = {
     runs: handle.props.grooming ? 'status' : 'none',
-    zones: handle.props.zones.length > 0,
+    zones: false,
     slope: false,
   }
+  let layers = defaults
   let pickerEl: HTMLSelectElement | undefined
   let mountPicker: ((node: HTMLSelectElement) => void) | undefined
   let selected = ''
@@ -643,8 +645,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       data, THREE, mountain, { createLifts }, tourModule, { createSkiers }, { ZONE_COORDS },
       { buildTrailMapTexture, fillRunPicker, nearestRun },
     ]: Awaited<ReturnType<typeof prepare>>) {
-      let { createMountain, flight, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
-      let { projectStop, TOUR_MS, tourStops } = tourModule
+      let { createMountain, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
+      let { projectStop, LAP, mountainTour, surveyProgress, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
       let { grid } = data
       let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -692,17 +694,17 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let cur = { ...home, target: home.target.clone() }
       let goal = { ...home, target: home.target.clone() }
       let atHome = true
-      let tour: ReturnType<typeof flight> | null = null
+      let tour: ReturnType<typeof mountainTour> | null = null
       let stops = tourStops(grid)
-      let priorLayers = noLayers
+      let priorLayers = layers
       let elapsed = 0
-      let previous = 0
       let raycaster = new THREE.Raycaster()
       let needsRender = true
       let animFrame = 0
       // The page intersection can go stale when the browser promotes the
       // section to fullscreen. Always draw layer changes in the expanded view.
-      let inViewport = true
+      let inViewport = false
+      let inFocus = false
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
@@ -775,7 +777,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         paused = false
         highlight = null
         goal = { ...cur, target: cur.target.clone() }
-        displayLayers(priorLayers)
+        if (layers !== priorLayers) displayLayers(priorLayers)
+        needsRender = true
+        scheduleFrame()
         handle.update()
       }
 
@@ -791,18 +795,22 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       fly = () => {
         if (flying) return takeControl()
         priorLayers = layers
-        displayLayers(noLayers)
+        if (layers !== defaults) displayLayers(defaults)
+        if (selected) selectRunFn?.('')
+        pins = []
+        landmarks = []
         flying = true
         atHome = false
-        tour = flight(cur, home)
-        tourTime = elapsed = previous = 0
+        tour = mountainTour(home, lifts, skiers)
+        elapsed = lastMotionFrame = 0
+        needsRender = true
         scheduleFrame()
-        handle.update()
+        if (!loading) handle.update()
       }
 
       pauseTour = () => {
         paused = !paused
-        previous = 0
+        lastMotionFrame = 0
         needsRender = true
         scheduleFrame()
         handle.update()
@@ -865,7 +873,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         )
         // Clear the ridge when orbiting close to the summit.
         let pos = camera.position
-        pos.y = Math.max(pos.y, grid.height(pos.x, pos.z) + 0.28)
+        pos.y = Math.max(pos.y, grid.height(pos.x, pos.z) + Math.min(0.28, cur.dist * 0.17))
         terrain.uniforms.uFocus.value = cur.dist
         if (compassEl) compassEl.style.transform = 'rotate(' + cur.az + 'rad)'
         camera.lookAt(target)
@@ -875,9 +883,15 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       function projectOverlay() {
         let w = stageSize.w
         let h = stageSize.h
+        if (flying) {
+          // Between highlights only the WebGL scene and progress bar move.
+          let previous = highlight
+          highlight = projectStop(stops, surveyProgress(elapsed), grid, camera, w, h, paused)
+          if (highlight || previous) handle.update()
+          return
+        }
         let nextPins: ProjectedPin[] = []
         let labelTop = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight + 23 : 64
-        highlight = flying ? projectStop(stops, tourTime, grid, camera, w, h, paused) : null
 
         for (let zone of layers.zones ? handle.props.zones : []) {
           let wp = zoneWorldPoints.get(zone.name)
@@ -931,7 +945,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         }
 
         let nextLandmarks: ProjectedLandmark[] = []
-        for (let lm of highlight ? [] : landmarkWorldPoints) {
+        for (let lm of landmarkWorldPoints) {
           let p = lm.pos.clone().project(camera)
           let sx = (p.x * 0.5 + 0.5) * w
           let sy = (-p.y * 0.5 + 0.5) * h
@@ -959,6 +973,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       motion = !reducedMotion.matches
       function syncMotion() {
         motion = !reducedMotion.matches
+        if (!motion && flying) takeControl()
         lastMotionFrame = 0
         scheduleFrame()
         handle.update()
@@ -975,14 +990,20 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         animFrame = 0
         if (!inViewport && !isFullscreen) return
 
-        if (tour && !paused) {
-          if (previous) elapsed += Math.min(now - previous, 100)
-          previous = now
-          tourTime = Math.min(1, elapsed / TOUR_MS)
-          cur = tour(tourTime)
-          goal = { ...cur, target: cur.target.clone() }
+        let touring = flying && !paused && (inFocus || isFullscreen)
+        let animate = motion && (!tour || touring)
+        let advance = animate && (touring || needsRender || now - lastMotionFrame >= (lite ? 80 : 49))
+        if (advance || touring) {
+          let dt = lastMotionFrame ? Math.min(100, now - lastMotionFrame) / 1000 : 0
+          lastMotionFrame = now
+          if (advance) motionTime += dt
+          if (touring) elapsed += dt
+        }
+        if (tour && (touring || needsRender)) {
+          cur = tour(elapsed, motionTime)
+          goal = cur
+          if (tourBar) tourBar.style.transform = 'scaleX(' + elapsed % LAP / LAP + ')'
           needsRender = true
-          if (tourTime === 1) resetView?.()
         }
         let ease = 0.16
         let dAz = goal.az - cur.az
@@ -1000,11 +1021,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
         // Limit idle animation updates to 12 fps on phones and 20 on desktop. Only recompute the camera and
         // DOM labels when the view itself changes, including during a tour.
-        let animate = motion
-        let advance = animate && (needsRender || now - lastMotionFrame >= (lite ? 80 : 49))
         if (advance) {
-          if (lastMotionFrame) motionTime += Math.min(100, now - lastMotionFrame) / 1000
-          lastMotionFrame = now
           lifts.update(motionTime)
           skiers.update(motionTime)
           lifts.castShadows(renderer)
@@ -1013,14 +1030,17 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (needsRender || advance) {
           renderer.render(scene, camera)
           // Leave the winter preview in place until the first on-screen draw.
-          loading = false
+          if (loading) {
+            loading = false
+            handle.update()
+          }
         }
         if (needsRender) {
           needsRender = false
           projectOverlay()
         }
 
-        if (animate || (tour && !paused) || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
+        if (animate || touring || movingTarget || Math.abs(goal.az - cur.az) > 0.0008 || Math.abs(goal.el - cur.el) > 0.0008 || Math.abs(goal.dist - cur.dist) > 0.001) {
           scheduleFrame()
         }
       }
@@ -1034,6 +1054,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       function resize() {
         if (!stageEl) return
         let rect = stageEl.getBoundingClientRect()
+        // Use the initial measurement for the first draw instead of waiting
+        // another frame for the visibility observer on a warm visit.
+        if (loading) inViewport = rect.bottom > 0 && rect.top < window.innerHeight
         let w = Math.max(1, Math.round(rect.width))
         let h = Math.max(1, Math.round(rect.height))
         stageSize = { w, h }
@@ -1071,7 +1094,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           panView(goal, dx, dy, stageSize.h, camera.fov)
         } else {
           goal.az -= dx * 0.0065
-          goal.el = THREE.MathUtils.clamp(goal.el + dy * 0.0055, 0.06, 1.45)
+          goal.el = THREE.MathUtils.clamp(goal.el + dy * 0.0055, Math.min(goal.el, 0.06), 1.45)
         }
         scheduleFrame()
       }
@@ -1079,11 +1102,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let onContextMenu = (e: MouseEvent) => e.preventDefault()
       let onPointerDown = (e: PointerEvent) => {
         if ((e.button !== 0 && e.button !== 2) || activePointers.size >= 2) return
+        let wasFlying = flying
         takeControl()
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
         let pair = touchPair()
         if (pair) pinch = { ...pair, view: { ...goal, target: goal.target.clone() } }
-        tap = layers.runs === 'status' && activePointers.size === 1 && e.button === 0 && !e.shiftKey
+        tap = !wasFlying && layers.runs === 'status' && activePointers.size === 1 && e.button === 0 && !e.shiftKey
           ? { x: e.clientX, y: e.clientY } : null
         canvasEl?.setPointerCapture(e.pointerId)
       }
@@ -1163,13 +1187,15 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       resizeObserver.observe(stageEl)
 
       let intersection = new IntersectionObserver((entries) => {
-        inViewport = entries.some((entry) => entry.isIntersecting)
+        let entry = entries[entries.length - 1]!
+        inViewport = entry.isIntersecting
+        inFocus = entry.intersectionRatio >= 0.5
         lastMotionFrame = 0
         if (inViewport || isFullscreen) {
           needsRender = true
           scheduleFrame()
         }
-      })
+      }, { threshold: [0, 0.5] })
       intersection.observe(stageEl)
 
       let scheme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -1180,6 +1206,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       scheme.addEventListener('change', onScheme)
 
       resize()
+      if (autoplay && !reducedMotion.matches) fly()
 
       handle.signal.addEventListener('abort', () => {
         if (animFrame) cancelAnimationFrame(animFrame)
@@ -1287,7 +1314,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           </div>
 
           {loading || unavailable ? (
-            <div class="preview">
+            <div class="preview" mix={on('pointerdown', () => { autoplay = false })}>
               {unavailable ? (
                 <button type="button" mix={on('click', () => retry?.())}>Retry 3D map</button>
               ) : waitingForView ? null : <SnowLoader label="Loading Mount Mackenzie…" />}
@@ -1359,6 +1386,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               aria-pressed={panMode}
               title={panMode ? 'Return to orbit' : 'Pan map (or hold Shift and drag)'}
               mix={on('click', () => {
+                if (flying) fly?.()
                 panMode = !panMode
                 handle.update()
               })}
@@ -1383,15 +1411,15 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               {flying ? 'Stop flyover' : 'Flyover'}
             </button>
           ) : null}
-          {flying ? (
+          {flying && !loading ? (
             <>
               <button type="button" class="fly pause-tour" mix={on('click', () => pauseTour?.())}>
                 {paused ? 'Resume' : 'Pause'}
               </button>
-              <div class="tour-time" style={{ width: tourTime * 100 + '%' }}></div>
+              <div class="tour-time" mix={ref(node => (tourBar = node))}></div>
             </>
           ) : null}
-          {!loading && !unavailable && statusMode && mountPicker ? (
+          {!loading && !unavailable && !flying && statusMode && mountPicker ? (
             <select
               class="run-picker"
               aria-label="Run status by section"

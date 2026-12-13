@@ -13,7 +13,7 @@ import { decodeHeights, DEPTH, latLonToXZ, TERRAIN_BBOX, useLiteTerrain, WIDTH }
 import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-terrain.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
-import { projectStop, tourStops } from '../app/ui/public/run-tour.ts'
+import { LAP, mountainTour, projectStop, surveyProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
@@ -23,7 +23,7 @@ const mobilePacked = readFileSync(new URL('../public/terrain/mackenzie-lite.bin'
 const mobile = decodeHeights(Uint8Array.from(gunzipSync(mobilePacked)).buffer, true)
 
 describe('Mount Mackenzie terrain', () => {
-  it('defaults to the available status and zone reports without rendering the run picker offscreen', async () => {
+  it('defaults to run status alone when available without rendering the run picker offscreen', async () => {
     let props: ZoneMap3DProps = {
       summary: '1 of 1 open', reportUrl: '/report',
       zones: [{ name: 'Subpeak', label: 'Open', state: 'open' }],
@@ -34,8 +34,8 @@ describe('Mount Mackenzie terrain', () => {
       assert.ok(!html.includes('<option'))
       return Array.from(html.matchAll(/<input [^>]*checked[^>]*>([^<]+)/g), m => m[1])
     }
-    assert.deepEqual(await checked({}), ['Run status', 'Zones'])
-    assert.deepEqual(await checked({ grooming: null }), ['None', 'Zones'])
+    assert.deepEqual(await checked({}), ['Run status'])
+    assert.deepEqual(await checked({ grooming: null }), ['None'])
     assert.deepEqual(await checked({ zones: [] }), ['Run status'])
     assert.deepEqual(await checked({ grooming: null, zones: [] }), ['None'])
   })
@@ -261,6 +261,66 @@ describe('Mount Mackenzie terrain', () => {
     assert.equal(wheelZoom(0, 0, 420, false), 1)
     assert.equal(wheelZoom(2, 1, 420, false), wheelZoom(32, 0, 420, false))
     assert.ok(Math.abs(wheelZoom(5, 0, 420, false) ** 10 - wheelZoom(50, 0, 420, false)) < 1e-6)
+  })
+
+  it('tracks the moving uphill cabin through each lap and hands off zoom without snapping out', () => {
+    for (let ground of [grid, mobile]) {
+      let home = overview(ground === mobile)
+      let lifts = createLifts(ground, ground === mobile)
+      let skiers = createSkiers(ground)
+      let tour = mountainTour(home, lifts, skiers)
+      let cabins = lifts.group.children.filter(obj => obj instanceof InstancedMesh).slice(0, 2)
+      let last: Vector3 | undefined
+      for (let frame = 0; frame <= (LAP * 2 + 4) * 30; frame++) {
+        let time = frame / 30
+        let view = tour(time, time)
+        let { az, el, dist, target } = view
+        let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
+        if (last) assert.ok(eye.distanceTo(last) < 0.12, 'camera cut at ' + time)
+        last = eye
+        if (time % LAP < 4 && frame % 15 === 0) {
+          lifts.update(time)
+          let grip = target.clone()
+          grip.y += 0.046 * 0.75
+          assert.ok(cabins.some(fleet => {
+            for (let i = 0; i < fleet.count; i++) {
+              let point = new Vector3().fromArray(fleet.instanceMatrix.array, i * 16 + 12)
+              if (point.distanceTo(grip) < 1e-5) return true
+            }
+            return false
+          }))
+          assert.ok(dist < 0.25 && !ground.hidden(eye, target))
+          zoomView(view, home, 1.1)
+          assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
+        }
+      }
+      skiers.dispose()
+      lifts.dispose()
+    }
+  })
+
+  it('follows a skier through the close pass and still tours when all runs are closed', () => {
+    let skiers = createSkiers(grid)
+    let follow = skiers.followSkier(10, 14)
+    assert.ok(follow)
+    for (let time of [15, 16, 17, 18]) {
+      skiers.update(time)
+      let target = follow(time)
+      let positions = skiers.mesh.instanceMatrix.array
+      let nearest = Math.min(...Array.from({ length: skiers.mesh.count }, (_, i) =>
+        new Vector3().fromArray(positions, i * 16 + 12).distanceTo(target)))
+      assert.ok(nearest < 0.04)
+    }
+    skiers.dispose()
+    let closed = createSkiers(grid, SKI_RUNS.map(() => ({ status: 'Closed', groomed: false })))
+    let lifts = createLifts(grid)
+    let tour = mountainTour(overview(false), lifts, closed)
+    assert.equal(closed.followSkier(10, 14), null)
+    assert.ok(tour(16, 16).dist > 1)
+    assert.equal(surveyProgress(26), surveyProgress(26 + LAP))
+    assert.ok(surveyProgress(26) > 0 && surveyProgress(26) < 1)
+    closed.dispose()
+    lifts.dispose()
   })
 
   it('keeps the flight above the terrain and returns to the initial view in both layouts', () => {

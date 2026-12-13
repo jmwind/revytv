@@ -112,10 +112,36 @@ export function createSkiers(grid: Ground, report?: GroomingLayerData['runs'], l
     mesh.instanceMatrix.needsUpdate = true
   }
   update(0)
+  // Pick a long uninterrupted descent near the Stoke. Track the centreline
+  // with the rider's actual speed, leaving room for their turns and jumps.
+  function followSkier(seconds: number, duration: number) {
+    let best = Infinity
+    let chosen: typeof riders[number] | undefined
+    for (let rider of riders) {
+      let { offset, speed, track: { length, path } } = rider
+      let d = (offset + seconds * speed) % length
+      if (d + speed * duration >= length) continue
+      let mid = path[Math.round((d + speed * duration / 2) / length * (path.length - 1))]!
+      let score = Math.hypot(mid.x - 0.35, mid.z - 0.95)
+      if (score < best) {
+        best = score
+        chosen = rider
+      }
+    }
+    if (!chosen) return null
+    let { offset, speed, track: { length, path } } = chosen
+    return (time: number) => {
+      let u = (offset + time * speed) % length / length * (path.length - 1)
+      let k = Math.floor(u)
+      let point = new Vector3().lerpVectors(path[k]!, path[k + 1]!, u - k)
+      point.y = grid.height(point.x, point.z) + 0.016
+      return point
+    }
+  }
   function dispose() {
     mesh.geometry.dispose()
     material.dispose()
     mesh.dispose()
   }
-  return { mesh, update, dispose }
+  return { mesh, update, followSkier, dispose }
 }

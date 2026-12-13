@@ -5,7 +5,7 @@ import { storage as defaultStorage, type KeyValueStore } from './storage.ts'
 export const MIN_URL = 'https://avalanche.ca/mountain-information-network/submissions'
 export const REVELSTOKE_RADIUS_KM = 35
 const ENDPOINT = 'https://avcan-services-api.prod.avalanche.ca/min/submissions'
-const CACHE_KEY = 'min:revelstoke:v2'
+const CACHE_KEY = 'min:revelstoke:v3'
 const REFRESH_MS = 20 * 60_000
 const MAX_STALE_MS = 6 * 60 * 60_000
 
@@ -14,6 +14,8 @@ export interface MinObservation {
   area: 'glacier' | 'revelstoke'
   region: string
   date: string
+  submittedAt: string | null
+  postedDate: string
   title: string
   excerpt: string
   signs: string[]
@@ -123,8 +125,15 @@ export function parseMinReports(data: unknown, from: string, to: string): MinObs
     let slides = list(item.avalanches).filter(record).filter((slide) => Object.keys(slide).length)
     let images = list(item.images).filter(record)
     let signs = [...signals].filter(([code]) => list(item.instability).includes(code)).map(([, label]) => label)
+    // The trip and the post can be days apart. Never interpret an unzoned
+    // timestamp in the server's time zone.
+    let stamp = text(item.submissionDatetime)
+    let posted = new Date(stamp)
+    let hasTime = /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(stamp) && Number.isFinite(posted.getTime())
     reports.set(id, {
       id, area, date, region: text(item.region), title: title || 'Field observation', excerpt: excerpt(item.comments), signs,
+      submittedAt: hasTime ? posted.toISOString() : null,
+      postedDate: hasTime ? formatDate(getLocalDate(posted)) : date,
       avalanche: item.sawAvalanche === 'yes' || item.caught === 'yes' || slides.length > 0,
       remote: slides.some((slide) => list(slide.startedBy).includes('remote')),
       caught: item.caught === 'yes',
@@ -133,7 +142,9 @@ export function parseMinReports(data: unknown, from: string, to: string): MinObs
       thumbnail: thumbnail(images),
     })
   }
-  return [...reports.values()].sort((a, b) => b.date.localeCompare(a.date))
+  return [...reports.values()].sort((a, b) =>
+    b.postedDate.localeCompare(a.postedDate) || (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''),
+  )
 }
 
 export async function getMinReports(

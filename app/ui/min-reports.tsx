@@ -1,7 +1,7 @@
 import { css, type Handle } from 'remix/component'
 
 import { MIN_URL, REVELSTOKE_RADIUS_KM, type MinFeed, type MinObservation } from '../server/min-reports.ts'
-import { formatDateTime, formatShortDate } from './public/format.ts'
+import { formatDateTime, formatShortDate, formatTime } from './public/format.ts'
 import { ChevronRight } from './public/icons.tsx'
 
 const style = css({
@@ -27,6 +27,11 @@ const style = css({
   '& .report div': { minWidth: 0, flex: 1, overflowWrap: 'anywhere' },
   '& .meta': { display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' },
   '& .meta svg': { marginLeft: 'auto', color: 'var(--route)', flexShrink: 0 },
+  '& .meta time': { whiteSpace: 'nowrap' },
+  '& .today': {
+    display: 'inline-block', padding: '1px 7px', borderRadius: '999px',
+    color: 'var(--route)', background: 'var(--route-soft)', fontWeight: 600,
+  },
   '& h4': { fontWeight: 600, fontSize: '15px', lineHeight: 1.25, marginBottom: '4px' },
   '& .excerpt': { color: 'var(--ink-2)', marginTop: '4px', lineHeight: 1.35 },
   '& .facts': { fontSize: '13px', fontWeight: 500 },
@@ -70,7 +75,9 @@ function summary(reports: MinObservation[]) {
   return sentences.join(' ') || 'See the individual trip reports for conditions.'
 }
 
-function reportLink(report: MinObservation) {
+function reportLink(report: MinObservation, today: string) {
+  let isToday = report.postedDate === today
+  let delayed = report.date !== report.postedDate
   let facts = [
     report.caught ? 'Someone caught' : '',
     report.detail || (report.avalanche ? 'Avalanche observed' : ''),
@@ -83,9 +90,19 @@ function reportLink(report: MinObservation) {
       <div>
         <span class="meta">
           <span>
-            <time datetime={report.date}>{formatShortDate(report.date)}</time>
+            <time datetime={report.submittedAt ?? report.date}>
+              {isToday ? (
+                <>
+                  <span class="today">{delayed ? 'Posted today' : 'Today'}</span>
+                  {report.submittedAt ? ` ${formatTime(report.submittedAt)}` : ''}
+                </>
+              ) : (
+                <>{delayed ? 'Posted ' : ''}{formatShortDate(report.postedDate)}</>
+              )}
+            </time>
+            {delayed ? <><br />Observed <time datetime={report.date}>{formatShortDate(report.date)}</time></> : null}
             {report.region ? ` · ${report.region}` : ''}
-            {report.photos ? ` · ${report.photos} ${report.photos === 1 ? 'photo' : 'photos'}` : ''}
+            {report.photos ? ` · ${report.photos}\u00a0${report.photos === 1 ? 'photo' : 'photos'}` : ''}
           </span>
           <ChevronRight />
         </span>
@@ -97,7 +114,7 @@ function reportLink(report: MinObservation) {
   )
 }
 
-function region(label: string, reports: MinObservation[]) {
+function region(label: string, reports: MinObservation[], today: string) {
   let remaining = reports.length - 2
   return (
     <article>
@@ -108,11 +125,11 @@ function region(label: string, reports: MinObservation[]) {
         </div>
         <p>{summary(reports)}</p>
       </header>
-      {reports.slice(0, 2).map(reportLink)}
+      {reports.slice(0, 2).map((report) => reportLink(report, today))}
       {remaining > 0 ? (
         <details>
           <summary>{remaining} more {remaining === 1 ? 'report' : 'reports'}</summary>
-          {reports.slice(2).map(reportLink)}
+          {reports.slice(2).map((report) => reportLink(report, today))}
         </details>
       ) : null}
     </article>
@@ -132,8 +149,8 @@ export function MinReports(handle: Handle<{ feed: MinFeed | null }>) {
           {feed?.stale ? <p class="unavailable">Refresh failed. Showing reports saved {formatDateTime(feed.fetchedAt)}.</p> : null}
           {feed ? (
             <div class="regions">
-              {region('Glacier National Park', feed.reports.filter((r) => r.area === 'glacier'))}
-              {region(`Within ${REVELSTOKE_RADIUS_KM} km of Revelstoke`, feed.reports.filter((r) => r.area === 'revelstoke'))}
+              {region('Glacier National Park', feed.reports.filter((r) => r.area === 'glacier'), feed.to)}
+              {region(`Within ${REVELSTOKE_RADIUS_KM} km of Revelstoke`, feed.reports.filter((r) => r.area === 'revelstoke'), feed.to)}
             </div>
           ) : <p class="unavailable">MIN reports are temporarily unavailable. Check Avalanche Canada directly.</p>}
           <div class="source">

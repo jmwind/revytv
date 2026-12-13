@@ -73,6 +73,9 @@ Reports are grouped by location using a simplified [Parks Canada boundary](https
 for Glacier National Park and a 35 km radius around downtown Revelstoke. Titles explicitly
 marked in-bounds are excluded. Counts use the structured fields on each community report.
 Photos load from the source and each excerpt links to its full report.
+Each region lists the newest submissions first. The blue Today badge uses Revelstoke
+time. Late posts show both dates. If a submission timestamp is missing, the observation
+date is used instead.
 The server refreshes the [MIN feed](https://avalanche.ca/api-docs) on page requests after
 20 minutes or at the start of a new local day. If a refresh fails, it labels cached data
 as stale and stops serving it after six hours.

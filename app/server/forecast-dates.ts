@@ -8,15 +8,16 @@ export interface DateKey {
   key: string
 }
 
+const resortDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: RESORT_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
 // The resort-local calendar date, as a UTC-midnight Date so day arithmetic is DST-proof.
 export function getLocalDate(referenceDate: Date): Date {
-  let localDateStr = new Intl.DateTimeFormat('en-CA', {
-    timeZone: RESORT_TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(referenceDate)
-  return new Date(localDateStr + 'T00:00:00Z')
+  return new Date(resortDay.format(referenceDate) + 'T00:00:00Z')
 }
 
 export function formatDate(date: Date): string {

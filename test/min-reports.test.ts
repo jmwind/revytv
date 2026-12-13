@@ -1,8 +1,11 @@
 import * as assert from 'remix/assert'
+import { jsx } from 'remix/component/jsx-runtime'
+import { renderToString } from 'remix/component/server'
 import { describe, it } from 'remix/test'
 
 import { getMinReports, parseMinReports } from '../app/server/min-reports.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
+import { MinReports } from '../app/ui/min-reports.tsx'
 
 const asulkan = {
   submissionID: 'asulkan', date: '2026-12-11', submissionDatetime: '2026-12-12T02:00:00Z',
@@ -41,10 +44,22 @@ describe('parseMinReports', () => {
     })
     assert.deepEqual(reports, [{
       id: 'asulkan', date: '2026-12-11', area: 'glacier', region: 'Selkirks', title: 'Trees',
+      submittedAt: '2026-12-12T02:00:00.000Z', postedDate: '2026-12-11',
       excerpt: 'We did not see shooting cracks.', signs: ['new snow', 'shooting cracks'],
       avalanche: true, caught: true, remote: true, detail: 'Size 2.5 persistent slab at treeline',
       photos: 1, thumbnail: 'https://res.cloudinary.com/avcan-min/image/upload/w_400/v123/min/prod/photo-id.jpg',
     }])
+  })
+
+  it('orders by submission time in each local day, including late trip reports', () => {
+    let reports = read(asulkan,
+      { ...asulkan, submissionID: 'morning', date: '2026-12-12', submissionDatetime: '2026-12-12T17:00:00Z' },
+      { ...asulkan, submissionID: 'late', date: '2026-12-10', submissionDatetime: '2026-12-12T20:00:00Z' },
+      { ...frisby, submissionDatetime: 'invalid' })
+    assert.deepEqual(reports.map(r => [r.id, r.postedDate]), [
+      ['late', '2026-12-12'], ['morning', '2026-12-12'], ['asulkan', '2026-12-11'], ['frisby', '2026-12-06'],
+    ])
+    assert.equal(reports[3]?.submittedAt, null)
   })
 
   it('counts a report once even when it contains multiple avalanches', () => {
@@ -66,6 +81,23 @@ describe('parseMinReports', () => {
     assert.equal(reports[0]?.excerpt, '')
     assert.deepEqual(read(), [])
     assert.throws(() => parseMinReports({}, '2026-12-06', '2026-12-12'), /Missing MIN/)
+  })
+})
+
+describe('MIN dates', () => {
+  it('labels new posts in resort time, preserves the observation date and clears badges at midnight', async () => {
+    let reports = read(asulkan,
+      { ...asulkan, submissionID: 'late', submissionDatetime: '2026-12-12T20:00:00Z' },
+      { ...frisby, date: '2026-12-12' })
+    let render = (to: string) => renderToString(jsx(MinReports, {
+      feed: { reports, to, from: '2026-12-06', fetchedAt: '2026-12-12T21:00:00Z', stale: false },
+    }))
+    let html = await render('2026-12-12')
+    assert.equal(html.match(/class="today"/g)?.length, 2)
+    assert.ok(html.includes('>Today</span>'))
+    assert.ok(html.includes('>Posted today</span>'))
+    assert.ok(html.includes('Observed <time datetime="2026-12-11"'))
+    assert.ok(!(await render('2026-12-13')).includes('class="today"'))
   })
 })
 

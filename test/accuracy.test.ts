@@ -5,6 +5,7 @@ import { renderToString } from 'remix/component/server'
 
 import { CalendarPage } from '../app/actions/calendar-page.tsx'
 import { calendarPeriod, loadAccuracy, seasonSummary, snapshots } from '../app/server/accuracy.ts'
+import { snowReportDate } from '../app/server/forecast-dates.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
 import { difference, leadComparison, leadExample, metrics, plot, score, signedSnow, type SnowDay } from '../app/ui/public/accuracy.ts'
 
@@ -81,6 +82,16 @@ describe('forecast accuracy calendar', () => {
     assert.equal(summaries[0]?.stats[0][1], '4.0')
     assert.equal(summaries[7]?.summary, '0 seasons · 0 days compared')
     assert.equal(summaries[7]?.stats[0][1], '—')
+  })
+
+  it('uses the correct midnight and 3 pm cutoffs on both sides of the B.C. clock change', () => {
+    let history = [revision('2026-11-16T07:14:33Z', 3)]
+    let amounts = snapshots('2026-11-23', '2026-11-24', { history })
+    assert.equal(amounts[7], null)
+    assert.equal(amounts[6], 3)
+    assert.equal(snowReportDate(new Date('2026-02-02T22:30Z')), '2026-02-02')
+    assert.equal(snowReportDate(new Date('2026-12-02T21:59Z')), '2026-12-02')
+    assert.equal(snowReportDate(new Date('2026-12-02T22:00Z')), '2026-12-03')
   })
 
   it('carries only known changes forward, ignoring duplicate weekdays outside the feed and same-day data', () => {

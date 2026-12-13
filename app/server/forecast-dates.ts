@@ -8,31 +8,39 @@ export interface DateKey {
   key: string
 }
 
-const resortDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: RESORT_TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
+function clock(timeZone: string) {
+  return {
+    timeZone,
+    day: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }),
+    hour: new Intl.DateTimeFormat('en-CA', { timeZone, hour: '2-digit', hourCycle: 'h23' }),
+  }
+}
+
+const vancouver = clock(RESORT_TIMEZONE)
+// Older Node time-zone data still rolls B.C. clocks back in November 2026.
+// Only use the UTC−7 fallback on those runtimes, preserving historical DST.
+const permanentPacific = vancouver.day.format(Date.UTC(2026, 11, 1, 7)) === '2026-12-01'
+  ? null : clock('-07:00')
+const lastSpringForward = Date.UTC(2026, 2, 8, 10)
+
+export function resortClock(instant: Date) {
+  return permanentPacific && instant.getTime() >= lastSpringForward ? permanentPacific : vancouver
+}
 
 // The resort-local calendar date, as a UTC-midnight Date so day arithmetic is DST-proof.
 export function getLocalDate(referenceDate: Date): Date {
-  return new Date(resortDay.format(referenceDate) + 'T00:00:00Z')
+  return new Date(resortClock(referenceDate).day.format(referenceDate) + 'T00:00:00Z')
 }
 
 export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-const resortHour = new Intl.DateTimeFormat('en-CA', {
-  timeZone: RESORT_TIMEZONE, hour: '2-digit', hourCycle: 'h23',
-})
-
 // RMR's printable snow report specifies a 3 pm reset. Name each observation
 // window for the Revelstoke date it ends on, including the previous evening.
 export function snowReportDate(instant: Date): string {
   let day = getLocalDate(instant)
-  if (Number(resortHour.format(instant)) >= 15) day.setUTCDate(day.getUTCDate() + 1)
+  if (Number(resortClock(instant).hour.format(instant)) >= 15) day.setUTCDate(day.getUTCDate() + 1)
   return formatDate(day)
 }
 

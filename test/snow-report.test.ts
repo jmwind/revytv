@@ -157,9 +157,7 @@ describe('parseIssuedAt', () => {
   it('ignores the zone abbreviation and reads the time as resort local time', () => {
     // Whatever the page calls the zone, the time is Revelstoke's clock.
     let iso = parseIssuedAt('Issued by Environment Canada on Friday November 27, 2026 at 01:00 PCT.')
-    assert.ok(iso)
-    let local = new Date(iso).toLocaleString('en-CA', { timeZone: 'America/Vancouver', hour12: false })
-    assert.match(local, /2026-11-27, 01:00/)
+    assert.equal(iso, '2026-11-27T08:00:00.000Z')
   })
 
   it('converts a summer issue time from Pacific daylight time', () => {

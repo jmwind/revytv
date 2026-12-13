@@ -1,5 +1,5 @@
 // Fetch and parse the resort snow report, and record how forecasts change.
-import { RESORT_TIMEZONE, assignForecastDates, snowReportDate } from './forecast-dates.ts'
+import { assignForecastDates, resortClock, snowReportDate } from './forecast-dates.ts'
 import { trackForecastTotals, type ForecastTotal } from './forecast-totals.ts'
 import { storage as defaultStorage, type ForecastRevision, type KeyValueStore, type StorageMode } from './storage.ts'
 
@@ -225,7 +225,7 @@ export function parseIssuedAt(text: string): string | null {
 
 function zoneOffsetMs(date: Date): number {
   let parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: RESORT_TIMEZONE,
+    timeZone: resortClock(date).timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

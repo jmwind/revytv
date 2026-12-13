@@ -5,6 +5,7 @@ import { assets } from '../assets.ts'
 import { routes } from '../routes.ts'
 import { getAvalancheForecast, type AvalancheForecast } from '../server/avalanche.ts'
 import { getCalendarData } from '../server/calendar-data.ts'
+import { getLocalDate } from '../server/forecast-dates.ts'
 import { getGroomingReport, type GroomingReport } from '../server/grooming.ts'
 import { getMinReports, type MinFeed } from '../server/min-reports.ts'
 import { isSummerSeason } from '../server/season.ts'
@@ -19,6 +20,9 @@ import { HomePage } from './home-page.tsx'
 import { TvPage } from './tv-page.tsx'
 
 const NO_STORE = { headers: { 'Cache-Control': 'private, no-store' } }
+// All visitors see the same data. Reuse successful pages briefly at the
+// edge, while keeping reloads fresh and failures immediately retryable.
+const PUBLIC_PAGE = { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=30, must-revalidate' } }
 
 export interface Loaded<T> {
   value: T | null
@@ -34,12 +38,9 @@ async function attempt<T>(what: string, load: () => Promise<T>): Promise<Loaded<
   }
 }
 
-// The shell, the snow report and the season comparison load together; the season
-// context only waits for the report at the very end, to anchor today on the live total.
-function loadHomeData(): Promise<
-  [Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>, Loaded<GroomingReport>, Loaded<MinFeed>]
-> {
-  let now = new Date()
+// The comparison needs the report's total, but can start reading history
+// immediately. The Seasons page doesn't need any of the other three feeds.
+function loadSeason(now: Date) {
   let report = attempt('snow report', getSnowReport)
   let season = attempt('historical snowfall', () =>
     loadSeasonContext(
@@ -47,10 +48,31 @@ function loadHomeData(): Promise<
       report.then((r) => r.value?.snow.seasonTotal ?? null),
     ),
   )
+  return { report, season }
+}
+
+function loadHomeData(now: Date): Promise<
+  [Shell, Loaded<SnowReport>, Loaded<SeasonContext>, Loaded<AvalancheForecast>, Loaded<GroomingReport>, Loaded<MinFeed>]
+> {
+  let { report, season } = loadSeason(now)
   let avalanche = attempt('avalanche forecast', () => getAvalancheForecast(now))
   let grooming = attempt('grooming report', () => getGroomingReport())
   let min = attempt('MIN reports', () => getMinReports(now))
   return Promise.all([loadShell(), report, season, avalanche, grooming, min])
+}
+
+// Concurrent visitors share the same public reads and history writes. Drop
+// the promise on settlement so all existing refresh windows still apply.
+let pending: { day: number; data: ReturnType<typeof loadHomeData> } | undefined
+function sharedHomeData() {
+  let now = new Date()
+  let day = getLocalDate(now).getTime()
+  if (pending?.day === day) return pending.data
+  let data = loadHomeData(now).finally(() => {
+    if (pending?.data === data) pending = undefined
+  })
+  pending = { day, data }
+  return data
 }
 
 export default createController(routes, {
@@ -63,10 +85,11 @@ export default createController(routes, {
       // `/?tv` was the original TV-mode URL.
       if (context.url.searchParams.has('tv')) return redirect(routes.tv.href(), 301)
 
-      let [shell, report, season, avalanche, grooming, min] = await loadHomeData()
+      let [shell, report, season, avalanche, grooming, min] = await sharedHomeData()
       return context.render(
         <HomePage shell={shell} report={report} season={season} avalanche={avalanche} grooming={grooming} min={min} />,
-        NO_STORE,
+        report.value && season.value && avalanche.value && grooming.value && min.value && !min.value.stale
+          ? PUBLIC_PAGE : NO_STORE,
       )
     },
 
@@ -82,19 +105,20 @@ export default createController(routes, {
     },
 
     async history(context) {
-      let [shell, , season] = await loadHomeData()
-      return context.render(<HistoryPage shell={shell} season={season} />, NO_STORE)
+      let { season: comparison } = loadSeason(new Date())
+      let [shell, season] = await Promise.all([loadShell(), comparison])
+      return context.render(<HistoryPage shell={shell} season={season} />, season.value ? PUBLIC_PAGE : NO_STORE)
     },
 
     async calendar(context) {
       let year = Number.parseInt(context.url.searchParams.get('year') ?? '', 10)
       if (!Number.isFinite(year)) year = new Date().getFullYear()
-      let [shell, calendar] = await Promise.all([loadShell(), attempt('calendar data', () => getCalendarData(year))])
-      return context.render(<CalendarPage shell={shell} year={year} calendar={calendar} />, NO_STORE)
+      let [shell, calendar] = await Promise.all([loadShell({ staticPage: true }), attempt('calendar data', () => getCalendarData(year))])
+      return context.render(<CalendarPage shell={shell} year={year} calendar={calendar} />, calendar.value ? PUBLIC_PAGE : NO_STORE)
     },
 
     async about(context) {
-      let shell = await loadShell()
+      let shell = await loadShell({ staticPage: true })
       return context.render(<AboutPage shell={shell} />, { headers: { 'Cache-Control': 'public, max-age=300' } })
     },
   },

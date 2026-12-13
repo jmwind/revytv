@@ -19,7 +19,7 @@ export const WEBCAMS: Webcam[] = [
 export const REFRESH_MS = 10 * 60 * 1000
 
 export function bustCache(url: string, stamp: number): string {
-  return `${url}${url.includes('?') ? '&' : '?'}t=${stamp}`
+  return `${url}${url.includes('?') ? '&' : '?'}t=${Math.floor(stamp / REFRESH_MS)}`
 }
 
 const gridStyle = css({
@@ -117,24 +117,46 @@ const lightboxStyle = css({
 })
 
 export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handle: Handle<{ cams: Webcam[] }>) {
-  let stamp = Date.now()
+  let grid: HTMLDivElement | undefined
+  let stamp = 0
   let loaded = new Set<string>()
   let failed = new Set<string>()
   let open: Webcam | null = null
   let dialog: HTMLDialogElement | undefined
 
   handle.queueTask(() => {
-    if (handle.signal.aborted) return
-    let timer = setInterval(() => {
-      stamp = Date.now()
-      loaded.clear()
-      failed.clear()
-      handle.update()
-    }, REFRESH_MS)
-    handle.signal.addEventListener('abort', () => clearInterval(timer))
+    if (handle.signal.aborted || !grid) return
+    // Native lazy loading can start a full screen or more ahead of the
+    // viewport. Avoid fetching four large photos while reading the forecast.
+    let nearby = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function watch() {
+      clearTimeout(timer)
+      if (!nearby || document.hidden) return
+      let now = Date.now()
+      let start = now - now % REFRESH_MS
+      if (stamp !== start) {
+        stamp = start
+        loaded.clear()
+        failed.clear()
+        handle.update()
+      }
+      timer = setTimeout(watch, start + REFRESH_MS - now)
+    }
+    let observer = new IntersectionObserver(([entry]) => {
+      nearby = !!entry?.isIntersecting
+      watch()
+    }, { rootMargin: '240px' })
+    observer.observe(grid)
+    document.addEventListener('visibilitychange', watch, { signal: handle.signal })
+    handle.signal.addEventListener('abort', () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    })
   })
 
   let show = (cam: Webcam) => {
+    if (!stamp) return
     open = cam
     handle.update()
     handle.queueTask(() => dialog?.showModal())
@@ -147,13 +169,13 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
 
   return () => (
     <>
-      <div class="webcams" mix={gridStyle}>
+      <div class="webcams" mix={[gridStyle, ref((node) => (grid = node))]}>
         {handle.props.cams.map((cam, idx) => {
           let cls = ['', loaded.has(cam.id) ? 'loaded' : '', failed.has(cam.id) ? 'failed loaded' : ''].join(' ').trim()
           return (
             <figure key={cam.id} class={cls || undefined}>
               <img
-                src={bustCache(cam.url, stamp)}
+                src={stamp ? bustCache(cam.url, stamp) : undefined}
                 alt={`${cam.name} webcam`}
                 loading="lazy"
                 fetchpriority="low"

@@ -4,11 +4,10 @@ import type { Handle, RemixNode } from 'remix/component'
 import { routes } from '../routes.ts'
 import { Snowflake } from './public/icons.tsx'
 
-export type NavKey = 'home' | 'tv' | 'history' | 'calendar' | 'about'
+export type NavKey = 'home' | 'history' | 'calendar' | 'about'
 
 const items: Array<{ key: NavKey; label: string; href: string }> = [
   { key: 'home', label: 'Now', href: routes.home.href() },
-  { key: 'tv', label: 'TV', href: routes.tv.href() },
   { key: 'history', label: 'Seasons', href: routes.history.href() },
   { key: 'calendar', label: 'Calendar', href: routes.calendar.href() },
   { key: 'about', label: 'About', href: routes.about.href() },

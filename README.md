@@ -8,7 +8,7 @@ Free, no accounts.
 ## Pages
 
 - `/` — the dashboard
-- `/tv` — TV mode: muted ski video, cameras, forecast, ticker. Summer mode (May–Oct) switches to
+- `/tv` — TV mode is unlisted and accessible by direct link. Summer mode (May–Oct) switches to
   temperatures and bike videos; force it with `/tv?summer` or `/tv?winter`.
 - `/history` — this season against the historical range, with every season toggleable
 - `/calendar?year=2026` — a year of forecast revisions and what actually fell
@@ -38,6 +38,13 @@ npm run typecheck
 
 Remix v3. Each page is a controller action that loads data on the server and renders Remix
 components; only the interactive parts hydrate (`clientEntry` components under `app/**/public/`).
+About and Calendar use plain server-rendered HTML and CSS. Production inlines the shared
+stylesheet and serves local, fingerprinted WOFF2 fonts. Successful public dashboard,
+season and calendar responses can be reused at the edge for 30 seconds.
+
+`npm run postinstall` builds the Three.js and shared Remix runtime bundles. If a browser
+component needs another Remix export, add it to `app/actions/public/runtime.ts` and
+rerun the build. Development uses the original Remix modules.
 
 ```
 server.ts                 Node entry (local)
@@ -82,7 +89,8 @@ as stale and stops serving it after six hours.
 
 ## Mount Mackenzie in 3D
 
-Open [Terrain & alpine zones](http://localhost:3000/#terrain) and choose **Flyover**
+Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status** and
+**Zones** enabled by default when their reports are available. Choose **Flyover**
 for a 48-second circuit of the summit. The tour traces six run sections and outlines
 two glades. Pause to see the entire visible highlight. The tour restores the previous
 overlay when it ends. Drag or use the arrow keys to orbit. Choose **Pan map**
@@ -108,7 +116,8 @@ sources and offline process. All map assets are served locally from `public/terr
 Phones and slow or metered connections use a 45,056-triangle mesh with smaller
 satellite tiles. The preview, elevation and imagery total about 143 KB, plus
 the 3D renderer and page code. The slope overlay loads separately on selection.
-The renderer starts loading near the map and lift animation stops offscreen.
+The renderer, imagery and run geometry load when the map comes into view.
+Lift and skier animation stops offscreen.
 Terrain assets can be reused from the browser cache for seven days.
 
 ## Deploying

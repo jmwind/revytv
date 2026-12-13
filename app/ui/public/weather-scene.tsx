@@ -246,12 +246,13 @@ export const WeatherScene = clientEntry(import.meta.url, function WeatherScene(h
     let onScheme = () => readColors()
     scheme.addEventListener('change', onScheme)
 
-    let onVisibility = () => (document.visibilityState === 'visible' ? start() : stop())
+    let inView = false
+    let onVisibility = () => (inView && document.visibilityState === 'visible' ? start() : stop())
     document.addEventListener('visibilitychange', onVisibility)
 
     let intersection = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) start()
-      else stop()
+      inView = entries[entries.length - 1]!.isIntersecting
+      onVisibility()
     })
     intersection.observe(canvas)
 

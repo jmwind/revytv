@@ -3,17 +3,33 @@ import type { Handle, RemixNode } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
 import { SnowLoader } from '../ui/public/icons.tsx'
-import { getScriptEntry, getStylesheetHref } from '../assets.ts'
+import { assets, getScriptEntry, getStylesheetHref } from '../assets.ts'
 
 export interface Shell {
-  scriptEntry: ScriptEntry
+  scriptEntry?: ScriptEntry
   stylesheetHref: string
+  inlineCSS?: string
 }
 
-// Resolved per request so dev-mode file changes are picked up.
-export async function loadShell(): Promise<Shell> {
-  let [scriptEntry, stylesheetHref] = await Promise.all([getScriptEntry(), getStylesheetHref()])
-  return { scriptEntry, stylesheetHref }
+// Inline the small production stylesheet so the snow report can paint in
+// the first response. Remix resolves and fingerprints the font URLs first.
+let productionStyles: Promise<string> | undefined
+async function readStyles(href: string) {
+  let response = await assets.fetch(new Request(new URL(href, SITE_URL)))
+  if (!response?.ok) throw new Error('Could not load the global stylesheet')
+  return response.text()
+}
+
+export async function loadShell(options: { staticPage?: boolean } = {}): Promise<Shell> {
+  let [scriptEntry, stylesheetHref] = await Promise.all([
+    options.staticPage ? undefined : getScriptEntry(), getStylesheetHref(),
+  ])
+  if (process.env.NODE_ENV !== 'production') return { scriptEntry, stylesheetHref }
+  productionStyles ??= readStyles(stylesheetHref).catch((error) => {
+    productionStyles = undefined
+    throw error
+  })
+  return { scriptEntry, stylesheetHref, inlineCSS: await productionStyles }
 }
 
 // Critical styles for the status that paints before the blocking stylesheets.
@@ -49,9 +65,6 @@ const loadingCSS = `
   }
 `
 
-const FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap'
-
 export const SITE_URL = 'https://truflake.com'
 
 // The link-preview card (public/og.png), rendered from design/og-card.html.
@@ -71,7 +84,7 @@ export interface DocumentProps {
 export function Document(handle: Handle<DocumentProps>) {
   return () => {
     let { shell, title, description, path = '/', bodyClass, head, children } = handle.props
-    let { href, importMap, preloads } = shell.scriptEntry
+    let { scriptEntry, inlineCSS, stylesheetHref } = shell
     let url = `${SITE_URL}${path}`
 
     return (
@@ -101,24 +114,24 @@ export function Document(handle: Handle<DocumentProps>) {
           {description ? <meta name="twitter:description" content={description} /> : null}
           <meta name="twitter:image" content={OG_IMAGE.href} />
           <meta name="twitter:image:alt" content={OG_IMAGE.alt} />
-          <link rel="preconnect" href="https://fonts.googleapis.com" />
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
           <style>{loadingCSS}</style>
-          <link rel="preload" as="style" href={shell.stylesheetHref} />
-          <link rel="preload" as="style" href={FONTS_HREF} />
+          {inlineCSS ? <style>{inlineCSS}</style> : <link rel="preload" as="style" href={stylesheetHref} />}
           {head}
-          <ImportMap value={importMap} />
-          {preloads.map((preloadHref) => (
-            <link key={preloadHref} rel="modulepreload" href={preloadHref} />
-          ))}
-          <script type="module" src={href}></script>
+          {scriptEntry ? (
+            <>
+              <ImportMap value={scriptEntry.importMap} />
+              {scriptEntry.preloads.map((href) => (
+                <link key={href} rel="modulepreload" href={href} />
+              ))}
+              <script type="module" src={scriptEntry.href}></script>
+            </>
+          ) : null}
         </head>
         <body class={bodyClass}>
           {/* Show the status while stylesheets block rendering. Clear it as
               soon as content can paint, even if the HTML is still streaming. */}
           <div class="page-loader"><SnowLoader label="Loading Truflake…" /></div>
-          <link rel="stylesheet" href={shell.stylesheetHref} />
-          <link rel="stylesheet" href={FONTS_HREF} />
+          {inlineCSS ? null : <link rel="stylesheet" href={stylesheetHref} />}
           <style>{'.page-loader { display:none }'}</style>
           {children}
         </body>

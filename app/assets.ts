@@ -6,6 +6,10 @@ const nodeEnv = process.env.NODE_ENV ?? 'development'
 const isDevelopment = nodeEnv === 'development'
 const isProduction = nodeEnv === 'production'
 const threeBundle = new URL('./generated/terrain-three.js', import.meta.url)
+const runtimeBundle = new URL('./generated/runtime.js', import.meta.url)
+const useRuntime = isProduction && existsSync(runtimeBundle)
+const component = import.meta.resolve('remix/component')
+const jsxRuntime = import.meta.resolve('remix/component/jsx-runtime')
 
 export const assets = createAssetServer({
   basePath: '/assets',
@@ -14,6 +18,13 @@ export const assets = createAssetServer({
   allowPackages: ['remix', 'three'],
   scripts: {
     loaders: [(url, context, next) => {
+      // Both entry points must see the same runtime and component identity.
+      if (useRuntime && url === component) {
+        return { format: 'module', source: readFileSync(runtimeBundle, 'utf8'), shortCircuit: true }
+      }
+      if (useRuntime && url === jsxRuntime) {
+        return { format: 'module', source: 'export { Fragment, jsx, jsxDEV, jsxs } from "remix/component"', shortCircuit: true }
+      }
       // Keep Remix fingerprinting and import maps. Installs without lifecycle
       // scripts can still use the original Three.js modules.
       if (url.endsWith('/public/terrain-three.ts') && existsSync(threeBundle)) {

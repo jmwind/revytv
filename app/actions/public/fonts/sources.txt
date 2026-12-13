@@ -1,0 +1,15 @@
+barlow-400.woff2 https://fonts.gstatic.com/s/barlow/v13/7cHpv4kjgoGqM7E_DMs5ynghnQ.woff2
+barlow-500.woff2 https://fonts.gstatic.com/s/barlow/v13/7cHqv4kjgoGqM7E3_-gs51ostz0rdg.woff2
+barlow-600.woff2 https://fonts.gstatic.com/s/barlow/v13/7cHqv4kjgoGqM7E30-8s51ostz0rdg.woff2
+barlow-cond-500.woff2 https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfi6m_B2slqZ6GfQ.woff2
+barlow-cond-600.woff2 https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfp66_B2slqZ6GfQ.woff2
+jetbrains-mono.woff2 https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2
+newsreader-italic.woff2 https://fonts.gstatic.com/s/newsreader/v26/cY9kfjOCX1hbuyalUrK439vogqC9yFZCYg7oRZaLP4obnf7fTXglsMwoT9ZHFjSShVCjzSY.woff2
+newsreader.woff2 https://fonts.gstatic.com/s/newsreader/v26/cY9VfjOCX1hbuyalUrK49dLac06G1ZGsZBtoBAbNJYQ5ayZC.woff2
+
+These are Latin WOFF2 subsets of the Google Fonts sources above. See the
+corresponding OFL files for copyright and license terms. FontTools removed
+hinting and unused layout features, keeping kerning, ligatures and tabular
+figures. Variable axes are limited to the weights used here (Newsreader
+400–500, JetBrains Mono 400–600). The condensed cuts cover numeric readouts
+and units. Newsreader italic covers the tagline and short English quotes.

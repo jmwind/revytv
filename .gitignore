@@ -6,3 +6,4 @@ data/
 .DS_Store
 .claude/settings.local.json
 app/generated/terrain-three.js
+app/generated/runtime.js

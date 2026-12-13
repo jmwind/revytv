@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "esbuild app/ui/public/terrain-three.ts --bundle --format=esm --minify --target=es2022 --outfile=app/generated/terrain-three.js",
+    "postinstall": "esbuild app/ui/public/terrain-three.ts app/actions/public/runtime.ts --bundle --format=esm --minify --target=es2022 --outdir=app/generated --entry-names=[name]",
     "dev": "NODE_ENV=development node --watch --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "start": "NODE_ENV=production node --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "test": "NODE_ENV=test remix test",

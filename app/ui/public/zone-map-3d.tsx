@@ -523,19 +523,23 @@ interface ProjectedLandmark {
   visible: boolean
 }
 
-function tourOverlay(mark: NonNullable<TourHighlight>, { w, h }: { w: number; h: number }, zones: ZoneItem[]) {
-  let { stop, opacity, path, fill, anchor, head } = mark
+function tourOverlay(
+  mark: NonNullable<TourHighlight>, { w, h, toolbarBottom }: { w: number; h: number; toolbarBottom: number },
+  zones: ZoneItem[],
+) {
+  let { stop, opacity, path, anchor, head } = mark
   let zone = zones.find(z => z.name === stop.name)
-  let left = stop.index === 0 || stop.index === 3 || stop.index === 4 || stop.index === 5
+  // Keep the label on the same side throughout each pass, clear of the trail.
+  let left = stop.index === 0 || stop.index >= 6
   let labelX = Math.max(84, Math.min(w - 84, anchor.x + (left ? -1 : 1) * Math.min(145, w * 0.29)))
-  let labelY = Math.max(w < 365 ? 105 : 80, anchor.y - 49)
+  let labelY = Math.max(toolbarBottom + (zone ? 40 : 30), anchor.y - 49)
   return (
     <div class="pins" style={{ opacity }}>
       <svg class="leaders" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
         <g stroke-linecap="round" stroke-linejoin="round">
           <path d={path} stroke="#111d2e" stroke-width={stop.polygon ? 5 : 7} fill="none" stroke-opacity="0.88" />
           <path d={path} stroke="#ffce54" stroke-width={stop.polygon ? 2.5 : 4}
-            fill={fill ? '#ffce54' : 'none'} fill-opacity="0.38" />
+            fill={stop.polygon ? '#ffce54' : 'none'} fill-opacity="0.38" />
           <line x1={labelX} y1={labelY} x2={anchor.x} y2={anchor.y} stroke="#111d2e" stroke-width="3" />
           <line x1={labelX} y1={labelY} x2={anchor.x} y2={anchor.y} stroke="#ffce54" stroke-width="1.5" />
           <circle cx={anchor.x} cy={anchor.y} r="4" fill="#ffce54" stroke="#111d2e" stroke-width="2" />
@@ -585,7 +589,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let panMode = false
   let pins: ProjectedPin[] = []
   let landmarks: ProjectedLandmark[] = []
-  let stageSize = { w: 960, h: 400 }
+  let stageSize = { w: 960, h: 400, toolbarBottom: 0 }
   let setLayerFn: ((change: Partial<Layers>) => void) | null = null
   let selectRunFn: ((label: string) => void) | null = null
   let toggleFullscreenFn: (() => void) | null = null
@@ -646,7 +650,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       { buildTrailMapTexture, fillRunPicker, nearestRun, runView },
     ]: Awaited<ReturnType<typeof prepare>>) {
       let { createMountain, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
-      let { projectStop, LAP, mountainTour, surveyProgress, tourStops } = tourModule
+      let { projectStop, mountainTour, surveyProgress, tourProgress, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
       let { grid } = data
       let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -831,7 +835,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         landmarks = []
         flying = true
         atHome = false
-        tour = mountainTour(home, lifts, skiers)
+        tour = mountainTour(lifts)
         elapsed = lastMotionFrame = 0
         needsRender = true
         scheduleFrame()
@@ -916,7 +920,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (flying) {
           // Between highlights only the WebGL scene and progress bar move.
           let previous = highlight
-          highlight = projectStop(stops, surveyProgress(elapsed), grid, camera, w, h, paused)
+          highlight = projectStop(stops, surveyProgress(elapsed), camera, w, h, paused)
           if (highlight || previous) handle.update()
           return
         }
@@ -1030,9 +1034,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (touring) elapsed += dt
         }
         if (tour && (touring || needsRender)) {
-          cur = tour(elapsed, motionTime)
+          cur = tour(elapsed, motionTime, home.dist)
           goal = cur
-          if (tourBar) tourBar.style.transform = 'scaleX(' + elapsed % LAP / LAP + ')'
+          if (tourBar) tourBar.style.transform = 'scaleX(' + tourProgress(elapsed) + ')'
           needsRender = true
         }
         if (transition) {
@@ -1099,7 +1103,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (loading) inViewport = rect.bottom > 0 && rect.top < window.innerHeight
         let w = Math.max(1, Math.round(rect.width))
         let h = Math.max(1, Math.round(rect.height))
-        stageSize = { w, h }
+        let toolbarBottom = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight : 0
+        stageSize = { w, h, toolbarBottom }
         let fixedStage = !isFullscreen && window.matchMedia('(max-width: 720px)').matches
         let lens = mountainLens(w, h, fixedStage ? h + 36 : sectionEl?.clientHeight ?? h)
         home = overview(lens.portrait)

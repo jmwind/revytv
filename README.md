@@ -97,8 +97,9 @@ as stale and stops serving it after six hours.
 
 Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status**
 when available. **Zones** and **Slope 30°+** start off. Once half the map is visible,
-an 80-second flyover loops from the Revelation Gondola above midstation to a skier
-on a sustained descent when available, then traces six run sections and two glades.
+the flyover opens above midstation on the Revelation Gondola and pulls back over
+eight seconds. The camera then stays wide for repeating 72-second laps around
+Mount Mackenzie, highlighting 12 runs and areas from Snow Rodeo to Kill the Banker.
 Reduced motion keeps autoplay off. Scroll away to suspend the tour. Tap the map
 to take control at the current angle, or choose **Pause** to freeze the scene.
 **Flyover** restarts the tour and **Reset view** returns to the overview.

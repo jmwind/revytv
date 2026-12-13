@@ -265,31 +265,3 @@ export function panView(view: View, dx: number, dy: number, height: number, fov:
   target.y = THREE.MathUtils.clamp(target.y, -0.8, 2.8)
   target.z = THREE.MathUtils.clamp(target.z, -DEPTH / 2, DEPTH / 2)
 }
-
-export function flight(from: View, home: View) {
-  // Sweep up the front face, past the Stoke and around the north side of
-  // the summit, then pull back into the valley. Angles unwrap across north.
-  let offset = Math.round((from.az - home.az) / (2*Math.PI)) * 2*Math.PI
-  let poses = [
-    [from.az - offset, from.el, from.dist],
-    [-1.84, 0.29, 5.4],
-    [-2.12, 0.31, 3.25],
-    [-2.88, 0.32, 2.65],
-    [-3.75, 0.34, 2.2],
-    [-4.8, 0.41, 2.45],
-    [-5.93, 0.39, 3.5],
-    [-7.18, 0.33, 5.9],
-    [home.az - 2*Math.PI, home.el, home.dist],
-  ]
-  let orbit = new THREE.CatmullRomCurve3(poses.map(p => new THREE.Vector3(...p)), false, 'catmullrom', 0.4)
-  let targets = new THREE.CatmullRomCurve3([
-    from.target.clone(), new THREE.Vector3(0,1.36,0.57), new THREE.Vector3(0.88,1.74,0.22),
-    new THREE.Vector3(1.48,1.87,0.29), new THREE.Vector3(1.99,2.08,0.7),
-    new THREE.Vector3(2.05,2.11,0.78), new THREE.Vector3(1.35,1.91,0.83),
-    new THREE.Vector3(0.4,1.47,0.65), home.target.clone(),
-  ], false, 'catmullrom', 0.4)
-  return (t: number): View => {
-    let { x, y, z } = orbit.getPoint(t)
-    return { az: x + offset, el: y, dist: z, target: targets.getPoint(t) }
-  }
-}

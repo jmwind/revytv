@@ -7,13 +7,13 @@ import { describe, it } from 'remix/test'
 import { Color, InstancedMesh, MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 
 import {
-  flight, mountainLens, overview, panView, terrainGeometry, wheelZoom, zoomView,
+  mountainLens, overview, panView, terrainGeometry, wheelZoom, zoomView,
 } from '../app/ui/public/mountain-scene.ts'
 import { decodeHeights, DEPTH, latLonToXZ, TERRAIN_BBOX, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
 import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-terrain.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
-import { LAP, mountainTour, projectStop, surveyProgress, tourStops } from '../app/ui/public/run-tour.ts'
+import { INTRO, LAP, mountainTour, projectStop, surveyProgress, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
 import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
@@ -307,112 +307,103 @@ describe('Mount Mackenzie terrain', () => {
     assert.ok(focus(label)!.target.distanceTo(focus('Snow Rodeo · Stoke Chair')!.target) > 2)
   })
 
-  it('tracks the moving uphill cabin through each lap and hands off zoom without snapping out', () => {
+  it('starts with a wider view of a moving cabin and hands off zoom without snapping out', () => {
     for (let ground of [grid, mobile]) {
       let home = overview(ground === mobile)
       let lifts = createLifts(ground, ground === mobile)
-      let skiers = createSkiers(ground)
-      let tour = mountainTour(home, lifts, skiers)
+      let tour = mountainTour(lifts)
       let cabins = lifts.group.children.filter(obj => obj instanceof InstancedMesh).slice(0, 2)
-      let last: Vector3 | undefined
-      for (let frame = 0; frame <= (LAP * 2 + 4) * 30; frame++) {
-        let time = frame / 30
-        let view = tour(time, time)
+      for (let time of [0, 0.4, 0.8]) {
+        let view = tour(time, time, home.dist)
         let { az, el, dist, target } = view
         let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
-        if (last) assert.ok(eye.distanceTo(last) < 0.12, 'camera cut at ' + time)
-        last = eye
-        if (time % LAP < 4 && frame % 15 === 0) {
-          lifts.update(time)
-          let grip = target.clone()
-          grip.y += 0.046 * 0.75
-          assert.ok(cabins.some(fleet => {
-            for (let i = 0; i < fleet.count; i++) {
-              let point = new Vector3().fromArray(fleet.instanceMatrix.array, i * 16 + 12)
-              if (point.distanceTo(grip) < 1e-5) return true
-            }
-            return false
-          }))
-          assert.ok(dist < 0.25 && !ground.hidden(eye, target))
-          zoomView(view, home, 1.1)
-          assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
-        }
+        lifts.update(time)
+        let grip = target.clone()
+        grip.y += 0.046 * 0.75
+        assert.ok(cabins.some(fleet => {
+          for (let i = 0; i < fleet.count; i++) {
+            let point = new Vector3().fromArray(fleet.instanceMatrix.array, i * 16 + 12)
+            if (point.distanceTo(grip) < 1e-5) return true
+          }
+          return false
+        }))
+        assert.ok(dist > 0.3 && dist < 0.5 && !ground.hidden(eye, target))
+        zoomView(view, home, 1.1)
+        assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
       }
-      skiers.dispose()
       lifts.dispose()
     }
   })
 
-  it('follows a skier through the close pass and still tours when all runs are closed', () => {
-    let skiers = createSkiers(grid)
-    let follow = skiers.followSkier(10, 14)
-    assert.ok(follow)
-    for (let time of [15, 16, 17, 18]) {
-      skiers.update(time)
-      let target = follow(time)
-      let positions = skiers.mesh.instanceMatrix.array
-      let nearest = Math.min(...Array.from({ length: skiers.mesh.count }, (_, i) =>
-        new Vector3().fromArray(positions, i * 16 + 12).distanceTo(target)))
-      assert.ok(nearest < 0.04)
-    }
-    skiers.dispose()
-    let closed = createSkiers(grid, SKI_RUNS.map(() => ({ status: 'Closed', groomed: false })))
-    let lifts = createLifts(grid)
-    let tour = mountainTour(overview(false), lifts, closed)
-    assert.equal(closed.followSkier(10, 14), null)
-    assert.ok(tour(16, 16).dist > 1)
-    assert.equal(surveyProgress(26), surveyProgress(26 + LAP))
-    assert.ok(surveyProgress(26) > 0 && surveyProgress(26) < 1)
-    closed.dispose()
-    lifts.dispose()
-  })
-
-  it('keeps the flight above the terrain and returns to the initial view in both layouts', () => {
-    for (let portrait of [true, false]) {
-      let home = overview(portrait)
-      let tour = flight(home, home)
-      for (let frame = 0; frame <= 340; frame++) {
-        let { az, el, dist, target } = tour(frame / 340)
-        let pos = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
-        assert.ok(pos.y > grid.height(pos.x, pos.z) + 0.28)
+  it('pulls back only once and keeps the wide orbit continuous over repeated laps', () => {
+    assert.ok(surveyProgress(0) < 0)
+    assert.equal(surveyProgress(INTRO), 0)
+    assert.equal(surveyProgress(INTRO + LAP), 0)
+    assert.equal(tourProgress(INTRO + LAP), 0)
+    assert.equal(tourProgress(INTRO + LAP * 1.5), 0.5)
+    for (let ground of [grid, mobile]) {
+      let home = overview(ground === mobile)
+      let lifts = createLifts(ground, ground === mobile)
+      let tour = mountainTour(lifts)
+      let last: Vector3 | undefined
+      let previousDistance = 0
+      for (let frame = 0; frame <= (INTRO + 2 * LAP + 1) * 30; frame++) {
+        let time = frame / 30
+        let { az, el, dist, target } = tour(time, time, home.dist)
+        let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
+        if (last) assert.ok(eye.distanceTo(last) < 0.16, 'camera cut at ' + time)
+        assert.ok(eye.y > ground.height(eye.x, eye.z), 'below terrain at ' + time)
+        assert.ok(dist >= previousDistance, 'zoomed back in at ' + time)
+        if (time > INTRO) {
+          assert.equal(dist, previousDistance)
+          assert.ok(dist >= home.dist)
+        }
+        previousDistance = dist
+        last = eye
       }
-      let landing = tour(1)
-      assert.ok(landing.target.distanceTo(home.target) < 1e-6)
-      assert.ok(Math.abs(landing.az + 2 * Math.PI - home.az) < 1e-6)
-      assert.ok(Math.abs(landing.dist - home.dist) < 1e-6)
+      lifts.dispose()
     }
   })
 
-  it('frames all eight highlights on phones and desktop, including both glade polygons', () => {
-    for (let [w, h, panel, terrain] of [[356, 346, 460, mobile], [970, 450, 490, grid]] as const) {
+  it('keeps all twelve highlights in view and clear of ridges on both terrain meshes', () => {
+    for (let [w, h, panel, terrain] of [
+      [356, 410, 446, mobile], [800, 295, 375, mobile],
+      [810, 800, 830, grid], [1370, 575, 640, grid],
+    ] as const) {
       let stops = tourStops(terrain)
-      assert.equal(stops.length, 8)
-      assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Tally-Ho Glades'])
+      assert.equal(stops.length, 12)
+      assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Upper South Side', 'Tally-Ho Glades'])
       let { fov, portrait } = mountainLens(w, h, panel)
       let home = overview(portrait)
-      let tour = flight(home, home)
+      let lifts = createLifts(terrain, terrain === mobile)
+      let tour = mountainTour(lifts)
       let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
-      assert.equal(projectStop(stops, 0, terrain, camera, w, h), null)
+      assert.equal(projectStop(stops, 0, camera, w, h), null)
       for (let stop of stops) {
         assert.ok(stop.start > (stops[stop.index - 1]?.end ?? 0))
-        for (let fraction of [0.15, 0.5, 0.85]) {
+        for (let fraction of [0.001, 0.15, 0.5, 0.85, 0.999]) {
           let t = MathUtils.lerp(stop.start, stop.end, fraction)
-          let { az, el, dist, target } = tour(t)
+          let { az, el, dist, target } = tour(INTRO + t * LAP, 0, home.dist)
           camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
           camera.lookAt(target)
           camera.updateMatrixWorld()
-          let mark = projectStop(stops, t, terrain, camera, w, h)
+          let mark = projectStop(stops, t, camera, w, h)
           assert.equal(mark?.stop.name, stop.name)
-          assert.equal(mark?.fill, stop.polygon)
+          for (let point of stop.points) {
+            assert.ok(!terrain.hidden(camera.position, point), stop.name)
+            let screen = point.clone().project(camera)
+            assert.ok(Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && Math.abs(screen.z) < 1, stop.name)
+          }
           assert.ok(mark && mark.anchor.y > 50 && mark.anchor.y < h - 50)
           if (fraction === 0.15 && !stop.polygon) {
-            let paused = projectStop(stops, t, terrain, camera, w, h, true)
+            let paused = projectStop(stops, t, camera, w, h, true)
             assert.ok(paused && paused.path.length > mark.path.length)
             assert.equal(paused?.opacity, 1)
           }
         }
       }
-      assert.equal(projectStop(stops, 1, terrain, camera, w, h), null)
+      assert.equal(projectStop(stops, 1, camera, w, h), null)
+      lifts.dispose()
     }
   })
 })

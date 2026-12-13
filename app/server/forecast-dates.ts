@@ -24,6 +24,18 @@ export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
+const resortHour = new Intl.DateTimeFormat('en-CA', {
+  timeZone: RESORT_TIMEZONE, hour: '2-digit', hourCycle: 'h23',
+})
+
+// RMR's printable snow report specifies a 3 pm reset. Name each observation
+// window for the Revelstoke date it ends on, including the previous evening.
+export function snowReportDate(instant: Date): string {
+  let day = getLocalDate(instant)
+  if (Number(resortHour.format(instant)) >= 15) day.setUTCDate(day.getUTCDate() + 1)
+  return formatDate(day)
+}
+
 // The three persisted period keys for each calendar date.
 export function forecastKeys(date: string): string[] {
   let key = `forecast:${date}`

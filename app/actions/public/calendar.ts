@@ -1,4 +1,4 @@
-import { dayReadout, difference, metrics, plot, resultText, VIEWS, type SnowDay } from '../../ui/public/accuracy.ts'
+import { dayReadout, difference, forecastDate, leadExample, metrics, plot, resultText, signedSnow, VIEWS, type SnowDay } from '../../ui/public/accuracy.ts'
 
 function enhance(root: HTMLElement) {
   const one = (selector: string) => root.querySelector<HTMLElement>(selector)!
@@ -12,7 +12,12 @@ function enhance(root: HTMLElement) {
 
   function readout(index: number) {
     one('.readout b').textContent = buttons[index]!.dataset.date!
-    one('.readout span').textContent = dayReadout(days[index]!, lead)
+    let day = days[index]!
+    one('.readout span').textContent = dayReadout(day, lead)
+    let diff = difference(day, lead)
+    let text = one('.readout em')
+    text.textContent = resultText(diff)
+    text.dataset.sign = String(Math.sign(diff ?? 0))
   }
 
   function inspect(index: number) {
@@ -24,6 +29,8 @@ function enhance(root: HTMLElement) {
     button.tabIndex = 0
     button.setAttribute('aria-pressed', 'true')
     let day = days[selected]!
+    one('.example').textContent = leadExample(day, lead)
+    one('#forecast-name').textContent = forecastDate(day, lead) + ' forecast'
     one('.day-nav h2').textContent = button.dataset.date!
     one('.pair strong').textContent = String(day.actual ?? '—')
     one('.pair div + div strong').textContent = String(day.forecasts[lead - 1] ?? '—')
@@ -68,10 +75,12 @@ function enhance(root: HTMLElement) {
   function changeLead(next: number) {
     lead = next
     for (let el of all('[data-lead]')) el.setAttribute('aria-pressed', String(Number(el.dataset.lead) === lead))
-    for (let el of all('#forecast-name, #forecast-key')) el.textContent = lead + '-day forecast'
-    let summary = metrics(days, lead)
+    one('#forecast-key').textContent = lead + '-day forecast'
+    let { stats, summary, tendency } = metrics(days, lead)
+    one('.coverage').textContent = summary
+    one('.tendency').textContent = tendency
     all('.stats div').forEach((el, i) => {
-      let [, value, unit] = summary[i]!
+      let [, value, unit] = stats[i]!
       el.querySelector('strong')!.textContent = String(value)
       el.querySelector('small')!.textContent = unit
     })
@@ -83,6 +92,7 @@ function enhance(root: HTMLElement) {
       el.style.setProperty('--error', bar.error)
       el.setAttribute('aria-label', bar.label)
       el.dataset.sign = String(Math.sign(bar.delta ?? 0))
+      el.querySelector('.gap')!.textContent = signedSnow(bar.delta)
       let forecast = el.querySelector<HTMLElement>('.prediction')!
       forecast.dataset.missing = String(bar.forecast == null)
       forecast.textContent = String(bar.forecast ?? '–')

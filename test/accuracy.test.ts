@@ -6,7 +6,7 @@ import { renderToString } from 'remix/component/server'
 import { CalendarPage } from '../app/actions/calendar-page.tsx'
 import { calendarPeriod, loadAccuracy, snapshots } from '../app/server/accuracy.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
-import { difference, leadComparison, metrics, plot, score, type SnowDay } from '../app/ui/public/accuracy.ts'
+import { difference, leadComparison, leadExample, metrics, plot, score, signedSnow, type SnowDay } from '../app/ui/public/accuracy.ts'
 
 function revision(firstSeen: string, amount: number) {
   return { firstSeen, amount, freezingLevel: null }
@@ -22,7 +22,7 @@ describe('forecast accuracy calendar', () => {
     let bad = calendarPeriod(new URLSearchParams('view=bad&lead=-1&month=14&year=not-a-year'))
     assert.equal(bad.period, null)
     assert.equal(bad.lead, 1)
-    assert.equal(bad.view, 'Snowfall')
+    assert.equal(bad.view, 'Calendar')
   })
 
   it('carries only known changes forward, ignoring duplicate weekdays outside the feed and same-day data', () => {
@@ -45,8 +45,8 @@ describe('forecast accuracy calendar', () => {
     let store = createMemoryStore({
       'forecast:2024-02-28': { history: [revision('2024-02-20T13:00Z', 12), revision('2024-02-27T13:00Z', 3)] },
       'forecast:2024-02-28:night': { history: [revision('2024-02-27T21:00Z', 39)] },
-      'newsnow:2024-02-28': { date: '2024-02-28', newSnow: 0 },
-      'newsnow:2024-02-29': { date: '2024-02-29', newSnow: 15 },
+      'newsnow:2024-02-28': { date: '2024-02-28', newSnow: 0, recordedAt: '2024-02-28T21:00Z' },
+      'newsnow:2024-02-29': { date: '2024-02-29', newSnow: 15, recordedAt: '2024-02-29T16:00Z' },
     })
     let p = calendarPeriod(new URLSearchParams('year=2024&month=2'), new Date('2024-02-29T16:00Z'))
     let batches: number[] = []
@@ -65,8 +65,34 @@ describe('forecast accuracy calendar', () => {
       shell: { stylesheetHref: '/app.css' }, period: p, calendar: { value: days, error: null },
     }))
     assert.ok(html.includes('3 cm less than forecast'))
-    assert.ok(html.includes('2024-02-28, actual 0 cm, 1-day forecast 3 cm'))
+    assert.ok(html.includes('2024-02-28, reported 0 cm, 1-day forecast 3 cm'))
     assert.ok(!html.includes('NaN'))
+  })
+
+  it('excludes legacy peaks outside the reporting window and freezes the one-day forecast before the reset', async () => {
+    let p = calendarPeriod(new URLSearchParams('year=2024&month=7'), new Date('2024-08-01T18:00Z'))
+    let store = createMemoryStore({
+      'newsnow:2024-07-01': { date: '2024-07-01', newSnow: 8, recordedAt: '2024-07-01T22:01Z' },
+      'newsnow:2024-07-02': { date: '2024-07-02', newSnow: 6, recordedAt: '2024-07-01T22:30Z' },
+      'forecast:2024-07-02': { history: [
+        revision('2024-06-30T23:00Z', 8), revision('2024-07-01T21:59Z', 4), revision('2024-07-01T22:00Z', 12),
+      ] },
+    })
+    let days = await loadAccuracy(p, store)
+    assert.equal(days[0]?.actual, null)
+    assert.equal(days[1]?.actual, 6)
+    assert.deepEqual(days[1]?.forecasts.slice(0, 2), [4, 8])
+    assert.ok(leadExample(days[1]!, 1).includes('before 3 pm on Jul 1'))
+    assert.ok(leadExample(days[1]!, 4).includes('by the end of Jun 28'))
+  })
+
+  it('shows signed snowfall, distinguishing zero, missing, too high and too low', () => {
+    let days = [10, 14, 12, null].map(actual => ({ date: '2026-12-09', actual, forecasts: [12] }))
+    assert.deepEqual(days.map(day => signedSnow(difference(day, 1))), ['−2', '+2', '0', '—'])
+    let { stats, summary } = metrics(days, 1)
+    assert.deepEqual(stats.map(row => row[1]), ['1.3', 1, 1, 1])
+    assert.equal(summary, '3 of 4 days compared · 100% within 2 cm')
+    assert.equal(metrics(days.slice(0, 2), 1).stats[0][1], '2.0')
   })
 
   it('separates average absolute miss and signed forecast bias, comparing identical dates across leads', () => {
@@ -80,7 +106,7 @@ describe('forecast accuracy calendar', () => {
     assert.equal(difference(days[0]!, 8), 5)
     assert.deepEqual(score(days, 1), { n: 2, miss: 12, close: 50, bias: 10 })
     assert.deepEqual(leadComparison(days), { n: 1, misses: [22, 6, 1, 4, 1, 6, 7, 5] })
-    assert.deepEqual(metrics(days, 1)[2], ['Forecast bias', '10.0', 'cm high'])
+    assert.equal(metrics(days, 1).tendency, 'Forecasts averaged 10.0 cm above reported snow.')
     assert.deepEqual(score([], 1), { n: 0, miss: null, bias: null, close: null })
     let chart = plot(days, 1)
     assert.equal(chart.path.split('M').length, 3)

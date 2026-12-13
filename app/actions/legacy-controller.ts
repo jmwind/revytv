@@ -8,7 +8,8 @@ export default createController(routes.legacy, {
   actions: {
     tv: () => redirect(routes.tv.href(), 301),
     about: () => redirect(routes.about.href(), 301),
-    calendar: (context) => redirect(`${routes.calendar.href()}${context.url.search}`, 301),
+    calendar: (context) => redirect(`${routes.audit.href()}${context.url.search}`, 301),
+    calendarHtml: (context) => redirect(`${routes.audit.href()}${context.url.search}`, 301),
     settings: () => redirect(routes.home.href(), 301),
     signIn: () => redirect(routes.home.href(), 301),
   },

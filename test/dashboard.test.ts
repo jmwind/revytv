@@ -14,7 +14,7 @@ describe('Dashboard loading', () => {
     let html = await renderToString(jsx(Nav, { current: 'home' }))
     assert.equal(routes.tv.href(), '/tv')
     assert.ok(!html.includes('href="/tv"'))
-    assert.ok(html.includes('href="/calendar"'))
+    assert.ok(html.includes('href="/audit"'))
   })
 
   it('serves static pages without the Remix runtime or an external stylesheet dependency', async () => {

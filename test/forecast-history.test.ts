@@ -302,6 +302,37 @@ describe('trackForecastHistory', () => {
     assert.equal(second.snow.seasonTotal, first.snow.seasonTotal)
   })
 
+  it('groups new snow by the 3 pm resort reset across UTC midnight and keeps the peak', async () => {
+    let { fetchAt, store } = setup()
+    await fetchAt('2026-02-13T22:59:00Z')
+    await fetchAt('2026-02-13T23:00:00Z', duplicateHtml.replace('NEW SNOW 9 CM', 'NEW SNOW 3 CM'))
+    await fetchAt('2026-02-14T02:00:00Z', duplicateHtml.replace('NEW SNOW 9 CM', 'NEW SNOW 1 CM'))
+    assert.deepEqual(store.data['newsnow:2026-02-13'], {
+      date: '2026-02-13', newSnow: 9, recordedAt: '2026-02-13T22:59:00.000Z',
+    })
+    assert.deepEqual(store.data['newsnow:2026-02-14'], {
+      date: '2026-02-14', newSnow: 3, recordedAt: '2026-02-13T23:00:00.000Z',
+    })
+  })
+
+  it('does not store the Last Hour number or a default zero when New Snow is missing', async () => {
+    let { fetchAt, store } = setup()
+    await fetchAt('2026-02-13T12:00:00Z', duplicateHtml.replace('NEW SNOW 9 CM', 'NEW SNOW —'))
+    assert.equal(store.data['newsnow:2026-02-13'], undefined)
+  })
+
+  it('preserves the earliest long-range forecast after 30 revisions', async () => {
+    let { fetchAt, record, store } = setup()
+    let key = 'forecast:2026-02-14'
+    store.data[key] = { history: Array.from({ length: 30 }, (_, i) => ({
+      firstSeen: new Date(Date.UTC(2026, 1, 6, 12 + i)).toISOString(), amount: i, freezingLevel: null,
+    })) }
+    await fetchAt('2026-02-13T12:00:00Z')
+    assert.equal(record(key).history.length, 31)
+    assert.equal(record(key).history[0]?.amount, 0)
+    assert.equal(record(key).history.at(-1)?.amount, 8)
+  })
+
   it('records a daily season total and a new-snow high-water mark', async () => {
     let { fetchAt, store } = setup()
     let report = await fetchAt('2026-02-13T12:00:00Z')

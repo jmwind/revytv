@@ -1,5 +1,5 @@
 // Fetch and parse the resort snow report, and record how forecasts change.
-import { RESORT_TIMEZONE, assignForecastDates } from './forecast-dates.ts'
+import { RESORT_TIMEZONE, assignForecastDates, snowReportDate } from './forecast-dates.ts'
 import { trackForecastTotals, type ForecastTotal } from './forecast-totals.ts'
 import { storage as defaultStorage, type ForecastRevision, type KeyValueStore, type StorageMode } from './storage.ts'
 
@@ -9,7 +9,6 @@ export const SNOW_REPORT_URL = 'https://www.revelstokemountainresort.com/mountai
 const CACHE_KEY = 'snow-report:cache'
 const STATS_KEY = 'snow-report:stats'
 const CACHE_TTL_SECONDS = 600
-const MAX_HISTORY_ENTRIES = 30
 const USER_AGENT = 'Mozilla/5.0 (compatible; RevyTV/1.0)'
 
 export type FreezingLevel = number | 'valley bottom' | null
@@ -156,7 +155,7 @@ export function parseSnowReport(html: string): ParsedSnowReport {
   }
 
   let snow: SnowStats = {
-    newSnow: cm('newSnow', /NEW\s+SNOW[\s\S]{0,100}?(\d+)\s*CM/i),
+    newSnow: cm('newSnow', /NEW\s+SNOW\s+(\d+)\s*CM/i),
     lastHour: cm('lastHour', /LAST\s+HOUR[\s\S]{0,100}?(\d+)\s*CM/i),
     twentyFourHour: cm('twentyFourHour', /24\s+HOURS[\s\S]{0,100}?(\d+)\s*CM/i),
     fortyEightHour: cm('fortyEightHour', /48\s+HOURS[\s\S]{0,100}?(\d+)\s*CM/i),
@@ -306,7 +305,7 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
       trackStatsChange(parsed.snow, parsed.weather, fetchedAt),
       periods.then((days) => trackForecastTotals(storage, days, fetchedAt)),
       parsed.snow.seasonTotal ? storeSeasonTotal(parsed.snow.seasonTotal, fetchedAt) : Promise.resolve(),
-      storeNewSnow(parsed.snow.newSnow, fetchedAt),
+      parsed.missingFields.includes('newSnow') ? undefined : storeNewSnow(parsed.snow.newSnow, fetchedAt),
     ])
 
     let report: SnowReport = {
@@ -348,13 +347,13 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
     await storage.set(key, { date: today, seasonTotal, recordedAt: fetchedAt } satisfies SeasonTotalRecord)
   }
 
-  // Daily new-snow high-water mark.
+  // Keep the peak for the resort collection window, including the previous evening.
   async function storeNewSnow(newSnow: number, fetchedAt: string): Promise<void> {
-    let today = fetchedAt.slice(0, 10)
-    let key = `newsnow:${today}`
+    let date = snowReportDate(new Date(fetchedAt))
+    let key = `newsnow:${date}`
     let existing = await storage.get<NewSnowRecord>(key)
     if (existing && existing.newSnow >= newSnow) return
-    await storage.set(key, { date: today, newSnow, recordedAt: fetchedAt } satisfies NewSnowRecord)
+    await storage.set(key, { date, newSnow, recordedAt: fetchedAt } satisfies NewSnowRecord)
   }
 
   async function trackForecastHistory(forecasts: ParsedForecastDay[], fetchedAtDate: Date): Promise<ForecastDay[]> {
@@ -396,7 +395,7 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
 
       if (hasChanged) {
         record.history.push({ firstSeen: fetchedAt, amount: forecast.amount, freezingLevel: forecast.freezingLevel })
-        if (record.history.length > MAX_HISTORY_ENTRIES) record.history = record.history.slice(-MAX_HISTORY_ENTRIES)
+        // Dropping early revisions would erase the longest leads on busy days.
         await storage.set(storageKey, record)
       }
 

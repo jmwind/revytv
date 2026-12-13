@@ -5,7 +5,7 @@ export const routes = route({
   home: get('/'),
   tv: get('/tv'),
   history: get('/history'),
-  calendar: get('/calendar'),
+  audit: get('/audit'),
   about: get('/about'),
   api: route('/api', {
     snowReport: get('/snow-report'),
@@ -17,7 +17,8 @@ export const routes = route({
   legacy: route({
     tv: get('/tv.html'),
     about: get('/about.html'),
-    calendar: get('/calendar.html'),
+    calendar: get('/calendar'),
+    calendarHtml: get('/calendar.html'),
     settings: get('/settings.html'),
     signIn: get('/sign-in.html'),
   }),

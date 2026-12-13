@@ -110,7 +110,7 @@ export default createController(routes, {
       return context.render(<HistoryPage shell={shell} season={season} />, season.value ? PUBLIC_PAGE : NO_STORE)
     },
 
-    async calendar(context) {
+    async audit(context) {
       let period = calendarPeriod(context.url.searchParams)
       let [shell, scriptEntry, calendar] = await Promise.all([
         loadShell({ staticPage: true }),

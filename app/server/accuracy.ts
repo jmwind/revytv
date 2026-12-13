@@ -1,5 +1,5 @@
 import { LEADS, VIEWS, type SnowDay } from '../ui/public/accuracy.ts'
-import { formatDate, getLocalDate } from './forecast-dates.ts'
+import { formatDate, getLocalDate, snowReportDate } from './forecast-dates.ts'
 import { shiftDate } from './forecast-totals.ts'
 import type { ForecastRecord, NewSnowRecord } from './snow-report.ts'
 import { storage, type KeyValueStore } from './storage.ts'
@@ -40,6 +40,9 @@ export function snapshots(date: string, today: string, record?: Pick<ForecastRec
     // Old records occasionally contain a repeated weekday from a week
     // outside the resort's forecast window. Never carry those forward.
     if (days < 1 || days > LEADS.length) continue
+    // The final evening overlaps the next snow report. Freeze the one-day
+    // forecast at the reset so it cannot benefit from snow already falling.
+    if (days === 1 && snowReportDate(new Date(seen)) === date) continue
     if (seen > times[days - 1]!) {
       values[days - 1] = entry.amount
       times[days - 1] = seen
@@ -62,10 +65,15 @@ export async function loadAccuracy({ start, end, today }: CalendarPeriod, store:
   return dates.map(date => {
     let actual = records['newsnow:' + date]
     let forecast = records['forecast:' + date]
+    // Legacy peaks were keyed at UTC midnight. A reading after the resort
+    // reset cannot verify this date. Never reassign it or synthesize a zero.
+    let reading = date < today && actual?.date === date && 'newSnow' in actual
+      && Number.isFinite(actual.newSnow) && actual.newSnow >= 0
+      && Number.isFinite(Date.parse(actual.recordedAt)) && snowReportDate(new Date(actual.recordedAt)) === date
+      ? actual.newSnow : null
     return {
       date,
-      actual: date < today && actual?.date === date && 'newSnow' in actual && Number.isFinite(actual.newSnow)
-        && actual.newSnow >= 0 ? actual.newSnow : null,
+      actual: reading,
       forecasts: snapshots(date, today, forecast && 'history' in forecast ? forecast : undefined),
     }
   })

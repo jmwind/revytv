@@ -1,6 +1,6 @@
 import type { Handle } from 'remix/component'
 
-import type { CalendarPeriod } from '../server/accuracy.ts'
+import { seasonSummary, type CalendarPeriod } from '../server/accuracy.ts'
 import { shiftDate } from '../server/forecast-totals.ts'
 import {
   dayReadout, difference, forecastDate, leadComparison, leadExample, LEADS, metrics, plot, resultText, signedSnow, VIEWS, type SnowDay,
@@ -18,27 +18,33 @@ function shortDate(date: string) {
   return MONTHS[Number(date.slice(5, 7)) - 1]!.slice(0, 3) + ' ' + Number(date.slice(8))
 }
 
+function auditHref(p: CalendarPeriod, range: CalendarPeriod['range'], month?: string) {
+  let q = new URLSearchParams()
+  if (range) {
+    q.set('range', range)
+    if (month) q.set('detail', month)
+  } else if (month) {
+    q.set('year', month.slice(0, 4))
+    q.set('month', month.slice(5, 7))
+  }
+  if (p.lead !== 1) q.set('lead', String(p.lead))
+  if (p.view !== VIEWS[0]) q.set('view', p.view.toLowerCase())
+  return '/audit' + (q.size ? '?' + q : '') + (range && month ? '#daily' : '')
+}
+
 function periodPicker(p: CalendarPeriod) {
   let shown = p.period ?? p.latest
   let year = Number(shown.slice(0, 4))
   let title = MONTHS[Number(shown.slice(5)) - 1] + ' ' + year
-  let previous = shiftDate(shown + '-01', -1)
-  let next = p.period ? shiftDate(p.end, 1) : p.latest
-  let href = (date?: string) => {
-    let q = new URLSearchParams()
-    if (date) {
-      q.set('year', date.slice(0, 4))
-      q.set('month', date.slice(5, 7))
-    }
-    if (p.lead !== 1) q.set('lead', String(p.lead))
-    if (p.view !== VIEWS[0]) q.set('view', p.view.toLowerCase())
-    return '/audit' + (q.size ? '?' + q : '')
-  }
+  let m = Number(shown.slice(5))
+  let previous = m >= 5 && m <= 11 ? year + '-04' : shiftDate(shown + '-01', -1)
+  let next = !p.period ? p.latest : m >= 4 && m <= 10 ? year + '-11' : shiftDate(p.end, 1)
+  let href = (date?: string) => auditHref(p, null, date)
   return (
     <nav class="period" aria-label="Date range">
       <a class="prev" href={href(previous)} aria-label="Previous month"><ChevronRight /></a>
       <details>
-        <summary>{p.period ? title : 'Last 30 days'} <span aria-hidden="true">⌄</span></summary>
+        <summary>{p.period ? title : p.range ? 'By month' : 'Last 30 days'} <span aria-hidden="true">⌄</span></summary>
         <div class="picker">
           <a href={href()}>Last 30 days</a>
           <div class="year">
@@ -47,6 +53,7 @@ function periodPicker(p: CalendarPeriod) {
             <a href={href((year + 1) + shown.slice(4))} aria-label="Next year"><ChevronRight /></a>
           </div>
           {MONTHS.map((name, i) => {
+            if (i >= 4 && i < 10) return null
             let value = year + '-' + String(i + 1).padStart(2, '0')
             return <a key={name} href={href(value)} aria-current={p.period === value ? 'date' : undefined}>{name.slice(0, 3)}</a>
           })}
@@ -88,44 +95,107 @@ function dayDetail(day: SnowDay, lead: number) {
   )
 }
 
-function explorer(days: SnowDay[], p: CalendarPeriod) {
+function auditHeader(p: CalendarPeriod) {
+  let startLabel = shortDate(p.start) + (p.start.slice(0, 4) === p.end.slice(0, 4) ? '' : ', ' + p.start.slice(0, 4))
+  let dates = p.range === 'all' ? 'Nov 1 – Apr 15 each season'
+    : p.start > p.end ? 'Season starts Nov 1' : startLabel + ' – ' + shortDate(p.end) + ', ' + p.end.slice(0, 4)
+  return (
+    <header class="intro">
+      <div>
+        <h1>Forecast audit</h1>
+        <p>Revelstoke Mountain Resort <span>·</span> {dates}</p>
+      </div>
+      <div class="ranges">
+        <nav class="scopes" aria-label="Season range">
+          <a href={auditHref(p, 'season')} aria-current={p.range === 'season' ? 'page' : undefined}>Current season</a>
+          <a href={auditHref(p, 'all')} aria-current={p.range === 'all' ? 'page' : undefined}>All time</a>
+        </nav>
+        {periodPicker(p)}
+      </div>
+    </header>
+  )
+}
+
+function explorer(records: SnowDay[], p: CalendarPeriod) {
   let { lead, view } = p
+  if (!records.length) return (
+    <main id="accuracy">
+      {auditHeader(p)}
+      <p class="notice">Audit covers November 1 through April 15. No completed days in this range. <a href={auditHref(p, 'all')}>See all seasons</a></p>
+    </main>
+  )
+  let archive = p.range ? seasonSummary(records) : null
+  let month = archive?.seasons.flatMap(s => s.months).find(m => m === p.detail)
+    ?? archive?.seasons[0]?.months.at(-1) ?? (archive ? records.at(-1)!.date.slice(0, 7) : null)
+  let days = month ? records.filter(d => d.date.startsWith(month)) : records
   let selected = days.find(d => d.date === p.selected)
     ?? days.findLast(d => difference(d, lead) != null && (d.actual || d.forecasts[lead - 1]))
     ?? days.findLast(d => d.actual != null) ?? days.find(d => d.forecasts[lead - 1] != null) ?? days[0]!
   let { max, limit, path, bars } = plot(days, lead)
-  let { stats, summary, tendency } = metrics(days, lead)
-  let { misses, n } = leadComparison(days)
+  let totals = archive?.summaries[lead - 1]
+  let { stats, summary, tendency } = totals ?? metrics(days, lead)
+  let { misses, n } = leadComparison(records)
   let largest = Math.max(1, ...misses.map(v => v ?? 0))
-  let first = new Date(p.start).getUTCDay()
-  let startLabel = shortDate(p.start) + (p.start.slice(0, 4) === p.end.slice(0, 4) ? '' : ', ' + p.start.slice(0, 4))
+  let first = new Date(days[0]!.date).getUTCDay()
+  let views = (
+    <div class="views" role="group" aria-label="View">
+      {VIEWS.map(name => <button key={name} data-mode={name} aria-pressed={name === view}>{name}</button>)}
+    </div>
+  )
+  let example = <p class="example">{leadExample(selected, lead)}</p>
+  let comparison = (
+    <section class="comparison">
+      <div>
+        <h2>Average error by forecast day</h2>
+        <p>{n ? 'Average error in cm for the ' + n + (n === 1 ? ' day' : ' days') + ' with all eight forecasts.' : 'Average error in cm by days ahead.'} Shorter bars mean smaller errors.</p>
+      </div>
+      {n ? <div class="ranks">
+        {LEADS.map((l, i) => <button key={l} data-lead={l} aria-pressed={lead === l}>
+          <span>{l}d</span><i style={{ '--ratio': (misses[i] ?? 0) / largest * 100 + '%' }} /><b>{misses[i]?.toFixed(1)}</b>
+        </button>)}
+      </div> : <p>No dates in this range have all eight forecasts and a snowfall report.</p>}
+    </section>
+  )
   return (
-    <main id="accuracy" data-view={view} data-days={JSON.stringify(days)}>
-      <header class="intro">
-        <div>
-          <h1>Forecast audit</h1>
-          <p>Revelstoke Mountain Resort <span>·</span> {startLabel} – {shortDate(p.end)}, {p.end.slice(0, 4)}</p>
-        </div>
-        {periodPicker(p)}
-      </header>
+    <main id="accuracy" data-view={view} data-days={JSON.stringify(days)} data-summaries={JSON.stringify(archive?.summaries)}>
+      {auditHeader(p)}
       <div class="tools">
-        <div class="views" role="group" aria-label="View">
-          {VIEWS.map(name => <button key={name} data-mode={name} aria-pressed={name === view}>{name}</button>)}
-        </div>
+        {archive ? <span class="coverage">{summary}</span> : views}
         <div class="leads" role="group" aria-label="Days earlier">
           <span>Days earlier</span>
           {LEADS.map(l => <button key={l} data-lead={l} aria-pressed={l === lead} aria-label={l + (l === 1 ? " day ahead" : " days ahead")}>{l}</button>)}
         </div>
       </div>
-      <div class="context">
-        <p class="example">{leadExample(selected, lead)}</p>
+      {!archive && <div class="context">
+        {example}
         <span class="coverage">{summary}</span>
-      </div>
+      </div>}
       <div class="stats">
         {stats.map(([label, v, unit, meaning]) => (
           <div key={label}><span>{label}</span><strong>{v}</strong> <small>{unit}</small><p>{meaning}</p></div>
         ))}
       </div>
+      {archive && month && (
+        <section class="archive">
+          <p class="tendency">{tendency}</p>
+          {comparison}
+          <div id="daily">
+            <h2>Daily detail · {MONTHS[Number(month.slice(5)) - 1]} {month.slice(0, 4)}</h2>
+            {archive.seasons.map(({ label, months }, i) => (
+              <div class="winter" key={label}>
+                <b>{label}</b>
+                <span>{totals?.bySeason[i] ?? 'No comparisons'}</span>
+                <nav aria-label={label + ' months'}>
+                  {months.map(m => <a key={m} href={auditHref(p, p.range, m)} aria-current={m === month ? 'date' : undefined}>
+                    {MONTHS[Number(m.slice(5)) - 1]!.slice(0, 3)}
+                  </a>)}
+                </nav>
+              </div>
+            ))}
+            <div class="tools">{views}{example}</div>
+          </div>
+        </section>
+      )}
       {!days.some(d => d.actual != null) ? (
         <p class="notice">No completed snowfall reports in this range. <a href="/audit">See the last 30 days</a></p>
       ) : null}
@@ -177,23 +247,17 @@ function explorer(days: SnowDay[], p: CalendarPeriod) {
         </div>
         {dayDetail(selected, lead)}
       </section>
-      <p class="guide">Select a date to see how its forecast changed. A dash or × means no comparison. <span class="tendency">{tendency}</span></p>
-      <section class="comparison">
-        <div>
-          <h2>Average error by forecast day</h2>
-          <p>{n ? 'Average error in cm for the ' + n + (n === 1 ? ' day' : ' days') + ' with all eight forecasts.' : 'Average error in cm by days ahead.'} Shorter bars mean smaller errors.</p>
-        </div>
-        {n ? <div class="ranks">
-          {LEADS.map((l, i) => <button key={l} data-lead={l} aria-pressed={lead === l}>
-            <span>{l}d</span><i style={{ '--ratio': (misses[i] ?? 0) / largest * 100 + '%' }} /><b>{misses[i]?.toFixed(1)}</b>
-          </button>)}
-        </div> : <p>No dates in this range have all eight forecasts and a snowfall report.</p>}
-      </section>
+      <p class="guide">Select a date to see how its forecast changed. A dash or × means no comparison. {!archive && <span class="tendency">{tendency}</span>}</p>
+      {!archive && comparison}
       <p class="source">Reported snow is the highest “New Snow” reading we saved for the
         resort’s <a href="https://www.revelstokemountainresort.com/internal/printable-avalanche-report/">3 pm reset</a>.
         The alpine forecast can cover different hours.</p>
       <details class="method">
         <summary>How to read this audit</summary>
+        <p>Audit covers November 1 through April 15. The current season stays available until the next one begins.
+          Each day with both a forecast and a completed report counts once, including recorded zeroes.
+          All time counts seasons with a comparison at the selected lead. Coverage starts in February 2026.
+          Selecting a month under Daily detail leaves the overall scores unchanged.</p>
         <p>Pick how many days earlier to look. Choose 4 for Friday and you’ll see the forecast on file at the end
           of Monday in Revelstoke. For 1 day earlier we stop before 3 pm on Thursday, when Friday’s snow starts counting.</p>
         <p>Subtract the forecast from the report. For 12 cm forecast and 10 cm reported, the result is

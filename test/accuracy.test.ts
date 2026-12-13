@@ -4,7 +4,7 @@ import { jsx } from 'remix/component/jsx-runtime'
 import { renderToString } from 'remix/component/server'
 
 import { CalendarPage } from '../app/actions/calendar-page.tsx'
-import { calendarPeriod, loadAccuracy, snapshots } from '../app/server/accuracy.ts'
+import { calendarPeriod, loadAccuracy, seasonSummary, snapshots } from '../app/server/accuracy.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
 import { difference, leadComparison, leadExample, metrics, plot, score, signedSnow, type SnowDay } from '../app/ui/public/accuracy.ts'
 
@@ -23,6 +23,64 @@ describe('forecast accuracy calendar', () => {
     assert.equal(bad.period, null)
     assert.equal(bad.lead, 1)
     assert.equal(bad.view, 'Calendar')
+  })
+
+  it('keeps the latest winter over summer and starts the new one on November 1 in Revelstoke', async () => {
+    let period = (now: string, range = 'season') => calendarPeriod(new URLSearchParams({ range }), new Date(now))
+    let summer = period('2027-10-31T23:00Z')
+    assert.equal(summer.start, '2026-11-01')
+    assert.equal(summer.end, '2027-04-15')
+    assert.equal(period('2027-11-01T04:00Z').end, '2027-04-15')
+    let first = period('2027-11-01T18:00Z')
+    assert.equal(first.start, '2027-11-01')
+    assert.deepEqual(await loadAccuracy(first, createMemoryStore()), [])
+    let early = period('2027-11-03T18:00Z', '')
+    assert.equal(early.start, '2027-11-01')
+    assert.equal(early.end, '2027-11-02')
+    let july = calendarPeriod(new URLSearchParams('year=2026&month=7'))
+    assert.deepEqual(await loadAccuracy(july, createMemoryStore()), [])
+  })
+
+  it('reads only winter dates across seasons, counting valid pairs per lead, including a dry day', async () => {
+    let store = createMemoryStore()
+    for (let [date, firstSeen, newSnow] of [
+      ['2026-04-15', '2026-04-07', 0],
+      ['2026-04-16', '2026-04-08', 80],
+      ['2026-10-31', '2026-10-23', 90],
+      ['2026-11-01', '2026-10-31', 10],
+      ['2026-11-02', '2026-10-25', null],
+    ] as const) {
+      store.data['forecast:' + date] = { history: [revision(firstSeen + 'T17:00Z', 0)] }
+      store.data['newsnow:' + date] = { date, newSnow, recordedAt: date + 'T18:00Z' }
+    }
+    let now = new Date('2027-12-13T18:00Z')
+    let p = calendarPeriod(new URLSearchParams('range=all&lead=8&detail=2026-04'), now)
+    let days = await loadAccuracy(p, { ...store, getMany(keys) {
+      assert.ok(keys.every(k => k.slice(-5) <= '04-15' || k.slice(-5) >= '11-01'))
+      return store.getMany(keys)
+    } })
+    let { seasons, summaries } = seasonSummary(days)
+    assert.deepEqual(seasons.map(s => s.label), ['2026–27', '2025–26'])
+    assert.equal(summaries[0]?.summary, '2 seasons · 2 days compared · 50% within 2 cm')
+    assert.equal(summaries[0]?.stats[0][1], '5.0')
+    assert.equal(summaries[7]?.summary, '1 season · 1 day compared · 100% within 2 cm')
+    assert.equal(leadComparison(days).n, 1)
+    let html = await renderToString(jsx(CalendarPage, {
+      shell: { stylesheetHref: '/app.css' }, period: p, calendar: { value: days, error: null },
+    }))
+    assert.ok(html.includes('Daily detail · April 2026'))
+    assert.equal(html.match(/data-day="/g)?.length, 15)
+    assert.ok(html.includes('1 season · 1 day compared'))
+    assert.ok(!html.includes('2026-10-31'))
+  })
+
+  it('scores each reported day once, even when one season has more data', () => {
+    let days = ['2026-03-01', '2026-03-02', '2026-11-01'].map((date, i) =>
+      ({ date, actual: i === 2 ? 12 : 0, forecasts: [0] }))
+    let { summaries } = seasonSummary(days)
+    assert.equal(summaries[0]?.stats[0][1], '4.0')
+    assert.equal(summaries[7]?.summary, '0 seasons · 0 days compared')
+    assert.equal(summaries[7]?.stats[0][1], '—')
   })
 
   it('carries only known changes forward, ignoring duplicate weekdays outside the feed and same-day data', () => {
@@ -70,20 +128,32 @@ describe('forecast accuracy calendar', () => {
   })
 
   it('excludes legacy peaks outside the reporting window and freezes the one-day forecast before the reset', async () => {
-    let p = calendarPeriod(new URLSearchParams('year=2024&month=7'), new Date('2024-08-01T18:00Z'))
+    let p = calendarPeriod(new URLSearchParams('year=2024&month=4'), new Date('2024-08-01T18:00Z'))
     let store = createMemoryStore({
-      'newsnow:2024-07-01': { date: '2024-07-01', newSnow: 8, recordedAt: '2024-07-01T22:01Z' },
-      'newsnow:2024-07-02': { date: '2024-07-02', newSnow: 6, recordedAt: '2024-07-01T22:30Z' },
-      'forecast:2024-07-02': { history: [
-        revision('2024-06-30T23:00Z', 8), revision('2024-07-01T21:59Z', 4), revision('2024-07-01T22:00Z', 12),
+      'newsnow:2024-04-01': { date: '2024-04-01', newSnow: 8, recordedAt: '2024-04-01T22:01Z' },
+      'newsnow:2024-04-02': { date: '2024-04-02', newSnow: 6, recordedAt: '2024-04-01T22:30Z' },
+      'forecast:2024-04-02': { history: [
+        revision('2024-03-31T23:00Z', 8), revision('2024-04-01T21:59Z', 4), revision('2024-04-01T22:00Z', 12),
       ] },
     })
     let days = await loadAccuracy(p, store)
     assert.equal(days[0]?.actual, null)
     assert.equal(days[1]?.actual, 6)
     assert.deepEqual(days[1]?.forecasts.slice(0, 2), [4, 8])
-    assert.ok(leadExample(days[1]!, 1).includes('before 3 pm on Jul 1'))
-    assert.ok(leadExample(days[1]!, 4).includes('by the end of Jun 28'))
+    assert.ok(leadExample(days[1]!, 1).includes('before 3 pm on Apr 1'))
+    assert.ok(leadExample(days[1]!, 4).includes('by the end of Mar 29'))
+  })
+
+  it('omits mock reports and forecasts stored under the wrong date', async () => {
+    let store = createMemoryStore({
+      'forecast:2026-12-01': { date: '2026-12-02', history: [revision('2026-11-30T15:00Z', 11)] },
+      'newsnow:2026-12-01': { date: '2026-12-01', newSnow: 7, recordedAt: '2026-12-01T16:00Z', _isMock: true },
+    })
+    let period = calendarPeriod(new URLSearchParams('range=season'), new Date('2026-12-02T19:00Z'))
+    let days = await loadAccuracy(period, store)
+    assert.equal(days.at(-1)?.actual, null)
+    assert.equal(days.at(-1)?.forecasts[0], null)
+    assert.equal(seasonSummary(days).seasons.length, 0)
   })
 
   it('shows signed snowfall, distinguishing zero, missing, too high and too low', () => {

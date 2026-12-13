@@ -4,6 +4,8 @@ function enhance(root: HTMLElement) {
   const one = (selector: string) => root.querySelector<HTMLElement>(selector)!
   const all = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)]
   const days: SnowDay[] = JSON.parse(root.dataset.days!)
+  type Summary = ReturnType<typeof metrics> & { bySeason: (string | null)[] }
+  const summaries: Summary[] | undefined = root.dataset.summaries && JSON.parse(root.dataset.summaries)
   const buttons = all('[data-day]')
   const picker = root.querySelector('details')!
   const dayNav = all('.day-nav button')
@@ -59,7 +61,7 @@ function enhance(root: HTMLElement) {
   }
 
   function syncLinks() {
-    for (let link of [null, ...root.querySelectorAll<HTMLAnchorElement>('.period a')]) {
+    for (let link of [null, ...root.querySelectorAll<HTMLAnchorElement>('.ranges a, .winter a')]) {
       let url = new URL(link?.href ?? location.href)
       let q = url.searchParams
       if (lead === 1) q.delete('lead')
@@ -76,7 +78,11 @@ function enhance(root: HTMLElement) {
     lead = next
     for (let el of all('[data-lead]')) el.setAttribute('aria-pressed', String(Number(el.dataset.lead) === lead))
     one('#forecast-key').textContent = lead + '-day forecast'
-    let { stats, summary, tendency } = metrics(days, lead)
+    let totals = summaries?.[lead - 1]
+    let { stats, summary, tendency } = totals ?? metrics(days, lead)
+    if (totals) all('.winter span').forEach((span, i) => {
+      span.textContent = totals.bySeason[i] ?? 'No comparisons'
+    })
     one('.coverage').textContent = summary
     one('.tendency').textContent = tendency
     all('.stats div').forEach((el, i) => {
@@ -167,4 +173,4 @@ function enhance(root: HTMLElement) {
 }
 
 let calendar = document.getElementById('accuracy')
-if (calendar) enhance(calendar)
+if (calendar?.dataset.days) enhance(calendar)

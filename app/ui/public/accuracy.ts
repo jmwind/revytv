@@ -59,7 +59,7 @@ export function leadExample(day: SnowDay, lead: number) {
   return target + ' snow vs. forecast saved ' + cutoff + forecastDate(day, lead) + '.'
 }
 
-export function metrics(days: SnowDay[], lead: number) {
+export function metrics(days: SnowDay[], lead: number, seasons?: number) {
   let { n, miss, close, bias } = score(days, lead)
   let more = 0, less = 0
   for (let day of days) {
@@ -76,7 +76,8 @@ export function metrics(days: SnowDay[], lead: number) {
     ['Less snow', n ? less : '—', count(less), 'Forecast too high'],
     ['Exact match', n ? exact : '—', count(exact), 'Reported as forecast'],
   ] as const
-  let summary = n + ' of ' + days.length + ' days compared'
+  let summary = seasons == null ? n + ' of ' + days.length + ' days compared'
+    : seasons + (seasons === 1 ? ' season' : ' seasons') + ' · ' + n + (n === 1 ? ' day' : ' days') + ' compared'
   if (n) summary += ' · ' + close + '% within 2 cm'
   let tendency = bias == null ? '' : Math.abs(bias) < 0.05 ? 'Forecasts and reports averaged the same amount.'
     : 'Forecasts averaged ' + Math.abs(bias).toFixed(1) + ' cm ' + (bias > 0 ? 'above' : 'below') + ' reported snow.'

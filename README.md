@@ -96,7 +96,12 @@ as stale and stops serving it after six hours.
 
 ## Forecast audit
 
-The [audit](http://localhost:3000/audit) starts with the last 30 completed days.
+The [audit](http://localhost:3000/audit) starts with up to 30 completed days in the current
+winter. The audit window is November 1 through April 15 inclusive in Revelstoke. In summer,
+the latest winter remains available until November 1. Use `/audit?range=season` for that
+winter or `/audit?range=all` for all winters since New Snow tracking started in February 2026.
+Each matched day has equal weight. The season count and days compared reflect the selected
+lead time. The monthly detail in either range does not change those totals.
 Select a day or share a filtered view such as `/audit?year=2026&month=03&view=difference&lead=8`.
 Green means the report exceeded the forecast and red means the forecast was too high.
 Average error is the mean of the absolute daily differences, including exact matches.

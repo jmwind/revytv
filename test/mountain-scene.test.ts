@@ -1,17 +1,20 @@
 import { readFileSync, statSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import * as assert from 'remix/assert'
+import { jsx } from 'remix/component/jsx-runtime'
+import { renderToString } from 'remix/component/server'
 import { describe, it } from 'remix/test'
 import { Color, InstancedMesh, MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 
 import {
   flight, mountainLens, overview, panView, terrainGeometry, wheelZoom, zoomView,
 } from '../app/ui/public/mountain-scene.ts'
-import { decodeHeights, DEPTH, latLonToXZ, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
-import { LANDMARKS, RESORT_LIFTS, SKI_RUNS, TERRAIN_BBOX } from '../app/ui/public/mackenzie-terrain.ts'
+import { decodeHeights, DEPTH, latLonToXZ, TERRAIN_BBOX, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
+import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-terrain.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { projectStop, tourStops } from '../app/ui/public/run-tour.ts'
+import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
 const grid = decodeHeights(Uint8Array.from(gunzipSync(packed)).buffer)
@@ -20,6 +23,38 @@ const mobilePacked = readFileSync(new URL('../public/terrain/mackenzie-lite.bin'
 const mobile = decodeHeights(Uint8Array.from(gunzipSync(mobilePacked)).buffer, true)
 
 describe('Mount Mackenzie terrain', () => {
+  it('defaults to the available status and zone reports without rendering the run picker offscreen', async () => {
+    let props: ZoneMap3DProps = {
+      summary: '1 of 1 open', reportUrl: '/report',
+      zones: [{ name: 'Subpeak', label: 'Open', state: 'open' }],
+      grooming: { runs: [{ status: 'Open', groomed: true }], source: '/runs', groomedCount: 1, totalCount: 1 },
+    }
+    async function checked(overrides: Partial<ZoneMap3DProps>) {
+      let html = await renderToString(jsx(ZoneMap3D, { ...props, ...overrides }))
+      assert.ok(!html.includes('<option'))
+      return Array.from(html.matchAll(/<input [^>]*checked[^>]*>([^<]+)/g), m => m[1])
+    }
+    assert.deepEqual(await checked({}), ['Run status', 'Zones'])
+    assert.deepEqual(await checked({ grooming: null }), ['None', 'Zones'])
+    assert.deepEqual(await checked({ zones: [] }), ['Run status'])
+    assert.deepEqual(await checked({ grooming: null, zones: [] }), ['None'])
+  })
+
+  it('builds the original terrain triangles without UVs and supports on-demand slope normals', () => {
+    let mesh = terrainGeometry(grid.resort, grid.resortCells, false)
+    let last = grid.resort.length - 1
+    let positions = mesh.getAttribute('position')
+    assert.equal(positions.getY(last), grid.resort[last])
+    assert.ok(Math.abs(positions.getX(last) - WIDTH / 2) < 1e-6)
+    assert.ok(Math.abs(positions.getZ(last) - DEPTH / 2) < 1e-6)
+    assert.equal(mesh.index!.array[mesh.index!.count - 2], last)
+    assert.deepEqual(Array.from(mesh.index!.array.slice(0, 6)), [0, 513, 1, 513, 514, 1])
+    assert.ok(!mesh.hasAttribute('uv') && !mesh.hasAttribute('normal'))
+    mesh.computeVertexNormals()
+    assert.ok(mesh.getAttribute('normal').getY(500) > 0)
+    mesh.dispose()
+  })
+
   it('selects the smaller mesh on phones without network hints and on slow connections', () => {
     assert.equal(useLiteTerrain(true), true)
     assert.equal(useLiteTerrain(true, { effectiveType: '4g' }), true)

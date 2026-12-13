@@ -1,13 +1,6 @@
 // Real Mount Mackenzie (Revelstoke Mountain Resort) elevation model & OSM coordinates.
 // Zone, lift & ski run coordinates: OpenStreetMap (Revelstoke Mountain Resort).
 
-export const TERRAIN_BBOX = {
-  south: 50.936,
-  west: -118.176,
-  north: 51.006,
-  east: -118.062,
-} as const
-
 export interface GeoPoint {
   lat: number
   lon: number

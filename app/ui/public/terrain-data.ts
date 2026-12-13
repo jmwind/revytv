@@ -1,5 +1,11 @@
 import type { Vector3 } from './terrain-three.ts'
-import { TERRAIN_BBOX } from './mackenzie-terrain.ts'
+
+export const TERRAIN_BBOX = {
+  south: 50.936,
+  west: -118.176,
+  north: 51.006,
+  east: -118.062,
+} as const
 
 // Kilometres, with north along -Z. See scripts/terrain for the georeferencing.
 export const WIDTH = 7.998
@@ -49,7 +55,7 @@ export function decodeHeights(bytes: ArrayBuffer, lite = false) {
     let row = Math.min(size - 1, Math.floor(v))
     let a = row * (size + 1) + col
     let b = a + size + 1
-    // For ski contact use the actual PlaneGeometry triangle. A smoothed
+    // For ski contact use the actual terrain triangle. A smoothed
     // bilinear height can leave skis floating above a coarse phone mesh.
     if (onMesh) {
       let dx = u - col, dz = v - row
@@ -104,9 +110,17 @@ async function loadHeights(signal: AbortSignal, lite: boolean) {
   return decodeHeights(await new Response(stream).arrayBuffer(), lite)
 }
 
-async function photo(name: string) {
+async function photo(name: string, signal: AbortSignal) {
+  let src = '/terrain/' + name + '.webp'
+  // Decode the large satellite tiles before the first WebGL upload. Some
+  // browsers otherwise block the main thread decoding an <img> a second time.
+  if (typeof createImageBitmap === 'function') {
+    let response = await fetch(src, { signal })
+    if (!response.ok) throw new Error('Missing terrain imagery')
+    return createImageBitmap(await response.blob())
+  }
   let image = new Image()
-  image.src = '/terrain/' + name + '.webp'
+  image.src = src
   await image.decode()
   return image
 }
@@ -114,8 +128,8 @@ async function photo(name: string) {
 export async function loadMountain(signal: AbortSignal, lite: boolean) {
   let [grid, local, valley] = await Promise.all([
     loadHeights(signal, lite),
-    photo(lite ? 'mackenzie-lite' : 'mackenzie'),
-    photo(lite ? 'selkirks-lite' : 'selkirks'),
+    photo(lite ? 'mackenzie-lite' : 'mackenzie', signal),
+    photo(lite ? 'selkirks-lite' : 'selkirks', signal),
   ])
   return { grid, local, valley, lite }
 }

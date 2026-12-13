@@ -33,6 +33,7 @@ async function slopeBands() {
   const { terrainGeometry } = await import('../../app/ui/public/mountain-scene.ts')
   const grid = decodeHeights(Uint8Array.from(dem).buffer)
   const terrain = terrainGeometry(grid.resort, grid.resortCells, false)
+  terrain.computeVertexNormals()
   const n = terrain.attributes.normal
   const pixels = Buffer.alloc(n.count * 4)
   for (let i = 0; i < n.count; i++) {

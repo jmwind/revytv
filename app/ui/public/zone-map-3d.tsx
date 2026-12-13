@@ -2,7 +2,6 @@ import type * as THREE from './terrain-three.ts'
 import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { SKI_RUNS, TERRAIN_BBOX, ZONE_COORDS } from './mackenzie-terrain.ts'
 import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
 import type { TourHighlight } from './run-tour.ts'
 import { ChevronRight, SnowLoader } from './icons.tsx'
@@ -19,7 +18,7 @@ const LAYERS = [
   ['groomed', 'Groomed'],
 ] as const
 type TrailLayer = (typeof LAYERS)[number][0]
-type Layers = { runs: TrailLayer; zones: boolean; slope: boolean }
+export type Layers = { runs: TrailLayer; zones: boolean; slope: boolean }
 const noLayers: Layers = { runs: 'none', zones: false, slope: false }
 
 function usesRunReport(layer: TrailLayer) {
@@ -111,7 +110,6 @@ const style = css({
     whiteSpace: 'nowrap',
     padding: '3px 7px 3px 6px',
     background: 'light-dark(rgb(250 248 243 / 0.86), rgb(15 20 28 / 0.82))',
-    backdropFilter: 'blur(4px)',
     border: '1px solid light-dark(rgb(23 22 20 / 0.16), rgb(235 231 223 / 0.16))',
     borderRadius: 'var(--radius-s)',
     willChange: 'transform',
@@ -331,9 +329,10 @@ const style = css({
   '& .run-picker': {
     position: 'absolute',
     bottom: '10px',
-    left: '12px',
+    left: '114px',
     zIndex: 5,
-    maxWidth: 'calc(100% - 72px)',
+    maxWidth: 'calc(100% - 170px)',
+    height: '34px',
     padding: '6px 8px',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',
@@ -524,141 +523,6 @@ interface ProjectedLandmark {
   visible: boolean
 }
 
-// Resolve light-dark() through CSS before handing the colours to Canvas.
-function resolveColor(color: string) {
-  let swatch = document.createElement('span')
-  swatch.style.color = color
-  document.body.append(swatch)
-  let value = getComputedStyle(swatch).color
-  swatch.remove()
-  return value
-}
-
-const RUN_LABELS = SKI_RUNS.map((run) => {
-  let area = run.area
-  if (area === 'Stoke Base to Revelation Lodge') area = 'Mid'
-  if (area === 'Revelation Lodge to Village Base') area = 'Lower'
-  return area ? `${run.n} · ${area}` : run.n ?? ''
-})
-const RUN_CHOICES = [...new Map(RUN_LABELS.map((label, index) => [label, index]))]
-  .filter(([label]) => label)
-  .sort(([a], [b]) => a.localeCompare(b))
-
-// Match the point on the visible terrain to a centreline within ~55 metres.
-function nearestRun(x: number, z: number) {
-  let best = 0.055 ** 2
-  let index = -1
-  for (let [i, run] of SKI_RUNS.entries()) {
-    if (!run.n) continue
-    for (let j = 1; j < run.p.length; j++) {
-      let [ax, az] = latLonToXZ(...run.p[j - 1]!)
-      let [bx, bz] = latLonToXZ(...run.p[j]!)
-      let dx = bx - ax
-      let dz = bz - az
-      let t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
-      let distance = (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2
-      if (distance < best) {
-        best = distance
-        index = i
-      }
-    }
-  }
-  return index
-}
-
-function buildTrailMapTexture(
-  THREE: typeof import('./terrain-three.ts'),
-  isDark: boolean,
-  { runs: layer, slope }: Layers,
-  grooming: GroomingLayerData | null,
-  selected: string,
-): THREE.CanvasTexture {
-  let size = usesRunReport(layer) ? 1024 : 1
-  let canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  let ctx = canvas.getContext('2d')!
-
-  let toPX = (lat: number, lon: number): [number, number] => {
-    let u = (lon - TERRAIN_BBOX.west) / (TERRAIN_BBOX.east - TERRAIN_BBOX.west)
-    let v = (TERRAIN_BBOX.north - lat) / (TERRAIN_BBOX.north - TERRAIN_BBOX.south)
-    return [u * size, v * size]
-  }
-
-  // Transparent overlay on the photographic base. The other layers leave the
-  // clearings exactly as captured in the winter pass.
-  let snowColor = '#ffffff'
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  // In status mode draw muted paths first, then reported runs, then the selection.
-  let colors = new Map<RunStatus, string>()
-  let paths = usesRunReport(layer) ? [...SKI_RUNS.entries()] : []
-  let rank = (i: number) => {
-    if (selected && selected === RUN_LABELS[i]) return 2
-    return grooming?.runs[i]?.status === 'Not reported' ? 0 : 1
-  }
-  if (layer === 'status') {
-    for (let status of Object.keys(statusColors) as RunStatus[]) colors.set(status, resolveColor(statusColors[status]))
-    paths.sort(([a], [b]) => rank(a) - rank(b))
-  }
-  for (let [i, run] of paths) {
-    ctx.beginPath()
-    run.p.forEach(([lat, lon], idx) => {
-      let [x, y] = toPX(lat, lon)
-      if (idx === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    })
-    if (layer === 'status') {
-      let status = grooming?.runs[i]?.status ?? 'Not reported'
-      let highlighted = rank(i) === 2
-      if (highlighted) {
-        ctx.setLineDash([])
-        ctx.lineWidth = 14
-        ctx.strokeStyle = resolveColor('var(--ink)')
-        ctx.stroke()
-        ctx.lineWidth = 11
-        ctx.strokeStyle = snowColor
-        ctx.stroke()
-      }
-      ctx.globalAlpha = selected && !highlighted ? 0.35 : 1
-      ctx.lineWidth = highlighted ? 7 : status === 'Not reported' ? 2 : 5.5
-      ctx.setLineDash(status === 'Closed' ? [10, 11] : status === 'Not reported' ? [1, 6] : [])
-      if (slope && !highlighted && status !== 'Not reported') {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'
-        ctx.lineWidth = 9
-        ctx.stroke()
-        ctx.lineWidth = 5.5
-      }
-      ctx.strokeStyle = colors.get(status)!
-      ctx.stroke()
-      ctx.globalAlpha = 1
-    } else if (layer === 'groomed') {
-      if (grooming?.runs[i]?.groomed) {
-        ctx.setLineDash([])
-        // Separate the gold line from the yellow and orange slope bands.
-        if (slope) {
-          ctx.strokeStyle = 'rgba(20, 29, 43, 0.8)'
-          ctx.lineWidth = 10
-          ctx.stroke()
-        }
-        ctx.strokeStyle = 'rgba(244, 196, 78, 0.96)'
-        ctx.lineWidth = 6.5
-        ctx.stroke()
-      } else {
-        // Muted ungroomed / closed run line so groomed runs pop unmistakably
-        ctx.strokeStyle = isDark ? 'rgba(90, 104, 122, 0.5)' : 'rgba(100, 114, 132, 0.45)'
-        ctx.lineWidth = 1.6
-        ctx.setLineDash([3, 4])
-        ctx.stroke()
-      }
-    }
-  }
-  let tex = new THREE.CanvasTexture(canvas)
-  tex.anisotropy = 4
-  tex.needsUpdate = true
-  return tex
-}
-
 function tourOverlay(mark: NonNullable<TourHighlight>, { w, h }: { w: number; h: number }, zones: ZoneItem[]) {
   let { stop, opacity, path, fill, anchor, head } = mark
   let zone = zones.find(z => z.name === stop.name)
@@ -707,7 +571,13 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let unavailable = false
   let retry: (() => void) | null = null
   let slopeState: 'idle' | 'loading' | 'error' = 'idle'
-  let layers = noLayers
+  let layers: Layers = {
+    runs: handle.props.grooming ? 'status' : 'none',
+    zones: handle.props.zones.length > 0,
+    slope: false,
+  }
+  let pickerEl: HTMLSelectElement | undefined
+  let mountPicker: ((node: HTMLSelectElement) => void) | undefined
   let selected = ''
   let isFullscreen = false
   let panMode = false
@@ -733,12 +603,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     }
 
     // Start the small terrain requests alongside the renderer, and only
-    // once the visitor approaches the map. Keep the preview on failure.
+    // once the map is on screen. Keep the preview on failure.
     async function prepare() {
       return Promise.all([
         loadMountain(handle.signal, lite), import('./terrain-three.ts'),
         import('./mountain-scene.ts'), import('./mountain-lifts.ts'), import('./run-tour.ts'),
-        import('./mountain-skiers.ts'),
+        import('./mountain-skiers.ts'), import('./mackenzie-terrain.ts'), import('./terrain-trails.ts'),
       ])
     }
     function load() {
@@ -756,8 +626,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     }
     let start = new IntersectionObserver((entries) => {
       // Don't animate offscreen or spend the indicator's delay before
-      // a visitor scrolls down and starts the terrain download.
-      let deferred = !entries.some((e) => e.isIntersecting)
+      // a visitor scrolls down. A sliver at the fold should not fetch 4 MB.
+      let deferred = entries[entries.length - 1]!.intersectionRatio < 0.15
       if (deferred !== waitingForView) {
         waitingForView = deferred
         handle.update()
@@ -765,11 +635,14 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       if (deferred) return
       start.disconnect()
       load()
-    }, { rootMargin: lite ? '160px' : '640px' })
+    }, { threshold: 0.15 })
     start.observe(stageEl)
     handle.signal.addEventListener('abort', () => start.disconnect())
 
-    function init([data, THREE, mountain, { createLifts }, tourModule, { createSkiers }]: Awaited<ReturnType<typeof prepare>>) {
+    function init([
+      data, THREE, mountain, { createLifts }, tourModule, { createSkiers }, { ZONE_COORDS },
+      { buildTrailMapTexture, fillRunPicker, nearestRun },
+    ]: Awaited<ReturnType<typeof prepare>>) {
       let { createMountain, flight, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
       let { projectStop, TOUR_MS, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
@@ -790,7 +663,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let { grooming } = handle.props
 
-      let trailTex = buildTrailMapTexture(THREE, isDark, layers, grooming, selected)
+      let trailTex = buildTrailMapTexture(statusColors, THREE, isDark, layers, grooming, selected)
       let slopeTex: THREE.Texture | undefined
       let lifts = createLifts(grid, lite)
       let skiers = createSkiers(grid, grooming?.runs, lite)
@@ -833,11 +706,14 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
-          let nextTex = buildTrailMapTexture(THREE, isDark, layers, grooming, selected)
+          let nextTex = buildTrailMapTexture(statusColors, THREE, isDark, layers, grooming, selected)
           trailTex.dispose()
           trailTex = nextTex
         }
         terrain.uniforms.uOverlay.value = trailTex
+        if (layers.slope && !lite && !terrainMesh.geometry.hasAttribute('normal')) {
+          terrainMesh.geometry.computeVertexNormals()
+        }
         terrain.uniforms.uSlope.value = layers.slope && !lite
         terrain.uniforms.uSlopeMap.value = layers.slope && lite ? slopeTex ?? null : null
         terrain.uniforms.uBakedSlope.value = !!terrain.uniforms.uSlopeMap.value
@@ -865,8 +741,15 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (!handle.signal.aborted && layers.slope) refreshLayer(false)
       }
 
+      mountPicker = (node) => {
+        pickerEl = node
+        if (grooming && !node.options.length) fillRunPicker(node, grooming)
+        node.value = selected
+      }
       selectRunFn = (label) => {
+        if (label === selected) return
         selected = label
+        if (pickerEl) pickerEl.value = label
         refreshLayer(true)
       }
 
@@ -1236,8 +1119,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         pinch = null
         if (tap && e.type === 'pointerup') {
           let point = pickTerrain(e)
-          let i = point ? nearestRun(point.x, point.z) : -1
-          selectRunFn?.(RUN_LABELS[i] ?? '')
+          selectRunFn?.(point ? nearestRun(point.x, point.z) : '')
         }
         tap = null
         try {
@@ -1493,7 +1375,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </button>
           </div>
 
-          {!loading && !unavailable && (!statusMode || flying) ? (
+          {!loading && !unavailable ? (
             <button type="button" class="fly" aria-pressed={flying} mix={on('click', () => fly?.())}>
               <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
                 <path d={flying ? 'M2 2h8v8H2z' : 'M2 1v10l9-5z'} />
@@ -1509,19 +1391,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               <div class="tour-time" style={{ width: tourTime * 100 + '%' }}></div>
             </>
           ) : null}
-          {statusMode && grooming && !flying ? (
+          {!loading && !unavailable && statusMode && mountPicker ? (
             <select
               class="run-picker"
               aria-label="Run status by section"
-              mix={on('change', (event) => selectRunFn?.(event.currentTarget.value))}
-            >
-              <option value="" selected={!selected}>Tap a run or choose a section</option>
-              {RUN_CHOICES.map(([name, i]) => (
-                <option key={i} value={name} selected={selected === name}>
-                  {grooming.runs[i]?.status} · {name}
-                </option>
-              ))}
-            </select>
+              mix={[ref(mountPicker), on('change', (event) => selectRunFn?.(event.currentTarget.value))]}
+            />
           ) : loading || unavailable || flying ? null : (
             <div class="drag-hint" aria-hidden="true">
               {panMode ? 'Drag to pan · Toggle pan off to orbit' : 'Drag to orbit · Shift-drag to pan'} · Double-click to focus

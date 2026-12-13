@@ -4,25 +4,36 @@ import { DEPTH, EXTENT, RELIEF, WIDTH, type loadMountain } from './terrain-data.
 
 export function terrainGeometry(heights: Float32Array, size: number, outer: boolean) {
   let scale = outer ? EXTENT : 1
-  let geo = new THREE.PlaneGeometry(WIDTH * scale, DEPTH * scale, size, size)
-  geo.rotateX(-Math.PI/2)
-  let positions = geo.getAttribute('position')
-  for (let i = 0; i < positions.count; i++) positions.setY(i, heights[i]!)
-  if (outer) {
-    // Leave an opening for the much denser resort grid.
-    let indices = geo.getIndex()!.array
-    let margin = (size - size/EXTENT) / 2
-    let end = 0
-    for (let i = 0; i < size*size; i++) {
-      let x = i % size, y = Math.floor(i / size)
-      if (x >= margin && x < size-margin && y >= margin && y < size-margin) continue
-      indices.copyWithin(end, i*6, i*6+6)
-      end += 6
+  // Fill final GPU buffers directly. The shaders derive UVs from world position,
+  // and only the optional desktop slope overlay needs vertex normals.
+  let positions = new Float32Array(heights.length * 3)
+  let stride = size + 1
+  let margin = outer ? (size - size / EXTENT) / 2 : 0
+  let Index = heights.length > 65535 ? Uint32Array : Uint16Array
+  let indices = new Index(size * size * 6)
+  let end = 0
+  for (let row = 0; row <= size; row++) {
+    for (let col = 0; col <= size; col++) {
+      let i = row * stride + col
+      positions[i * 3] = (col / size - 0.5) * WIDTH * scale
+      positions[i * 3 + 1] = heights[i]!
+      positions[i * 3 + 2] = (row / size - 0.5) * DEPTH * scale
+      if (row === size || col === size) continue
+      // Leave an opening for the denser resort mesh.
+      if (outer && col >= margin && col < size - margin && row >= margin && row < size - margin) continue
+      // Match the diagonal used by surfaceHeight for ski contact.
+      indices[end++] = i
+      indices[end++] = i + stride
+      indices[end++] = i + 1
+      indices[end++] = i + stride
+      indices[end++] = i + stride + 1
+      indices[end++] = i + 1
     }
-    geo.setDrawRange(0, end)
-  } else {
-    geo.computeVertexNormals()
   }
+  let geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geo.setIndex(new THREE.BufferAttribute(indices.subarray(0, end), 1))
+  geo.setDrawRange(0, end)
   return geo
 }
 
@@ -90,8 +101,10 @@ export function createMountain(
   data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture,
   lifts: { shadow: THREE.Texture; projection: THREE.Matrix4 },
 ) {
-  let texture = (image: HTMLImageElement) => {
+  let texture = (image: ImageBitmap | HTMLImageElement) => {
     let t = new THREE.Texture(image)
+    // Use the original north-up rows for both HTML images and ImageBitmaps.
+    t.flipY = false
     t.anisotropy = data.lite ? 2 : 8
     t.needsUpdate = true
     return t
@@ -132,9 +145,10 @@ export function createMountain(
         vec2 p = vPoint.xz / vec2(${WIDTH}, -${DEPTH});
         vec2 uv = p + 0.5;
         float edge = max(abs(p.x),abs(p.y));
-        vec3 c = texture2D(uValley, p / 5.0 + 0.5).rgb;
+        vec2 tile = vec2(p.x, -p.y);
+        vec3 c = texture2D(uValley, tile / 5.0 + 0.5).rgb;
         if (edge < 0.5) {
-          vec3 surface = texture2D(uLocal, uv).rgb;
+          vec3 surface = texture2D(uLocal, tile + 0.5).rgb;
           c = mix(surface, c, smoothstep(0.458, 0.5, edge));
           c *= 1. - vec3(.32, .27, .21) * texture2D(uLiftShadow, vShadow).a;
           if (uBakedSlope) {
@@ -172,6 +186,8 @@ export function createMountain(
     region.geometry.dispose()
     local.dispose()
     valley.dispose()
+    if ('close' in data.local) data.local.close()
+    if ('close' in data.valley) data.valley.close()
     material.dispose()
   }
   return { mountain, region, sky, uniforms, dispose }

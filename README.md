@@ -11,7 +11,7 @@ Free, no accounts.
 - `/tv` — TV mode is unlisted and accessible by direct link. Summer mode (May–Oct) switches to
   temperatures and bike videos; force it with `/tv?summer` or `/tv?winter`.
 - `/history` — this season against the historical range, with every season toggleable
-- `/calendar?year=2026` — a year of forecast revisions and what actually fell
+- `/calendar` — snowfall, daily forecast errors and a calendar with one to eight days of lead time
 - `/about` — the origin story
 - JSON: `/api/snow-report`, `/api/historical`, `/api/historical?raw`, `/api/calendar-data?year=`, `/api/summer-forecast`
 
@@ -38,7 +38,8 @@ npm run typecheck
 
 Remix v3. Each page is a controller action that loads data on the server and renders Remix
 components; only the interactive parts hydrate (`clientEntry` components under `app/**/public/`).
-About and Calendar use plain server-rendered HTML and CSS. Production inlines the shared
+About and Calendar use server-rendered HTML and CSS. Calendar adds a small standalone
+module for interactive charts and date selection. Production inlines the shared
 stylesheet and serves local, fingerprinted WOFF2 fonts. Successful public dashboard,
 season and calendar responses can be reused at the edge for 30 seconds.
 
@@ -92,6 +93,21 @@ date is used instead.
 The server refreshes the [MIN feed](https://avalanche.ca/api-docs) on page requests after
 20 minutes or at the start of a new local day. If a refresh fails, it labels cached data
 as stale and stops serving it after six hours.
+
+## Forecast accuracy
+
+The [calendar](http://localhost:3000/calendar) starts with the last 30 completed days.
+Choose a month or share a filtered view such as `/calendar?year=2026&month=03&view=difference&lead=8`.
+Each lead uses the last whole-day forecast recorded by the end of that resort-local day.
+Only changes are saved, so unchanged values carry forward from the first known forecast
+within eight days of the target. Partial periods, missing values and mock data are excluded.
+
+Actuals use the highest “New Snow” report saved under the matching UTC date. The resort’s
+observation window can differ from the forecast period. The summary uses all completed
+pairs for the chosen lead. The lead-time comparison uses only dates with all eight forecasts
+and an actual. Average miss is mean absolute error. Forecast bias is forecast minus actual,
+while the Difference view shows extra snow as positive (actual minus forecast).
+The yearly calendar JSON endpoint still exposes the complete archive.
 
 ## Mount Mackenzie in 3D
 

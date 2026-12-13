@@ -4,7 +4,7 @@ import { createController } from 'remix/router'
 import { assets } from '../assets.ts'
 import { routes } from '../routes.ts'
 import { getAvalancheForecast, type AvalancheForecast } from '../server/avalanche.ts'
-import { getCalendarData } from '../server/calendar-data.ts'
+import { calendarPeriod, loadAccuracy } from '../server/accuracy.ts'
 import { getLocalDate } from '../server/forecast-dates.ts'
 import { getGroomingReport, type GroomingReport } from '../server/grooming.ts'
 import { getMinReports, type MinFeed } from '../server/min-reports.ts'
@@ -111,10 +111,16 @@ export default createController(routes, {
     },
 
     async calendar(context) {
-      let year = Number.parseInt(context.url.searchParams.get('year') ?? '', 10)
-      if (!Number.isFinite(year)) year = new Date().getFullYear()
-      let [shell, calendar] = await Promise.all([loadShell({ staticPage: true }), attempt('calendar data', () => getCalendarData(year))])
-      return context.render(<CalendarPage shell={shell} year={year} calendar={calendar} />, calendar.value ? PUBLIC_PAGE : NO_STORE)
+      let period = calendarPeriod(context.url.searchParams)
+      let [shell, scriptEntry, calendar] = await Promise.all([
+        loadShell({ staticPage: true }),
+        assets.getScriptEntry('app/actions/public/calendar.ts'),
+        attempt('calendar data', () => loadAccuracy(period)),
+      ])
+      return context.render(
+        <CalendarPage shell={{ ...shell, scriptEntry }} period={period} calendar={calendar} />,
+        calendar.value ? PUBLIC_PAGE : NO_STORE,
+      )
     },
 
     async about(context) {

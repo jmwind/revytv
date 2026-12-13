@@ -364,14 +364,28 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
       fetchedAtDate,
     )
 
-    let tracked = await Promise.all(forecasts.map((forecast, i) => trackOne(forecast, dateKeys[i] ?? null)))
-    return tracked
+    let plainByDate = new Map<string, Promise<ForecastRecord | null>>()
+    return Promise.all(forecasts.map((forecast, i) => trackOne(forecast, dateKeys[i] ?? null)))
+
+    // Today and Tonight each inherit the same earlier, unsplit weekday
+    // revisions. Start that read alongside the period reads.
+    function earlierWeekday(date: string) {
+      let plain = plainByDate.get(date)
+      if (!plain) {
+        plain = storage.get<ForecastRecord>(`forecast:${date}`)
+        plainByDate.set(date, plain)
+      }
+      return plain
+    }
 
     async function trackOne(forecast: ParsedForecastDay, dateInfo: (typeof dateKeys)[number] | null): Promise<ForecastDay> {
       if (!dateInfo) return { ...forecast, history: [] }
 
       let storageKey = `forecast:${dateInfo.key}`
-      let record = await storage.getWithMock<ForecastRecord>(storageKey, forecast.amount, dateInfo.key)
+      let [record, earlier] = await Promise.all([
+        storage.getWithMock<ForecastRecord>(storageKey, forecast.amount, dateInfo.key),
+        dateInfo.key === dateInfo.date ? null : earlierWeekday(dateInfo.date),
+      ])
       if (!record) {
         record = { date: dateInfo.date, key: dateInfo.key, dayName: forecast.day, history: [] }
       }
@@ -386,22 +400,10 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
         await storage.set(storageKey, record)
       }
 
-      let history = await getMergedHistoryForDate(dateInfo.date, dateInfo.key)
+      let history = [...(earlier?.history ?? []), ...record.history]
+      history.sort((a, b) => Date.parse(a.firstSeen) - Date.parse(b.firstSeen))
       return { ...forecast, actualDate: dateInfo.date, history }
     }
-  }
-
-  // Plain weekday history plus this period's key, never day mixed with night.
-  async function getMergedHistoryForDate(dateStr: string, currentKey: string): Promise<ForecastRevision[]> {
-    let keys = [`forecast:${dateStr}`]
-    if (currentKey !== dateStr) keys.push(`forecast:${currentKey}`)
-
-    let all: ForecastRevision[] = []
-    for (let record of await Promise.all(keys.map((key) => storage.get<ForecastRecord>(key)))) {
-      if (record?.history?.length) all.push(...record.history)
-    }
-    all.sort((a, b) => new Date(a.firstSeen).getTime() - new Date(b.firstSeen).getTime())
-    return all
   }
 
   return { getSnowReport }

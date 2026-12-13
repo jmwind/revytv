@@ -1,6 +1,6 @@
 // Season arithmetic in the resort's timezone. A season runs Nov 1 to Apr 20
 // in the historical tracker (index 0 = Nov 1, index 170 = Apr 20).
-import { RESORT_TIMEZONE } from './forecast-dates.ts'
+import { getLocalDate } from './forecast-dates.ts'
 
 export const SEASON_DAYS = 171
 export const LAST_SEASON_INDEX = SEASON_DAYS - 1
@@ -12,14 +12,8 @@ interface LocalParts {
 }
 
 export function resortLocalParts(date: Date): LocalParts {
-  let parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: RESORT_TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  let pick = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? '0')
-  return { year: pick('year'), month: pick('month'), day: pick('day') }
+  let day = getLocalDate(date)
+  return { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() }
 }
 
 // Summer runs May 1 through Oct 31 inclusive.

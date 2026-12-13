@@ -263,6 +263,22 @@ describe('trackForecastHistory', () => {
     assert.ok(tonight.history.every((h) => h.amount === 5))
   })
 
+  it('reads the shared weekday history once without re-reading written periods', async () => {
+    let { fetchAt, store } = setup()
+    let key = 'forecast:2026-02-13'
+    store.data[key] = { history: [{ firstSeen: '2026-02-12T12:00:00Z', amount: 9, freezingLevel: 950 }] }
+    let reads: string[] = []
+    let get = store.get
+    store.get = <T>(key: string) => {
+      if (key.startsWith('forecast:')) reads.push(key)
+      return get<T>(key)
+    }
+    let { forecast } = await fetchAt('2026-02-13T12:00:00Z')
+    assert.deepEqual(reads, [key])
+    assert.deepEqual(forecast.find((f) => f.day === 'Today')?.history.map((r) => r.amount), [9, 3])
+    assert.deepEqual(forecast.find((f) => f.day === 'Tonight')?.history.map((r) => r.amount), [9, 5])
+  })
+
   it('no entries share the same firstSeen timestamp within a single key', async () => {
     let { store, fetchAt } = setup()
     await fetchAt('2026-02-13T12:00:00Z')

@@ -220,6 +220,27 @@ describe('historical service', () => {
     assert.equal(values[170], 900)
     assert.equal(values[1], null)
   })
+
+  it('reads only the dated keys through today and preserves gaps', async () => {
+    let store = createMemoryStore({
+      'snowfall:2026-11-02': { date: '2026-11-02', seasonTotal: 8 },
+      'snowfall:2026-11-03': { date: '2026-11-03', seasonTotal: 12 },
+    })
+    let reads: string[][] = []
+    let service = createHistoricalService({
+      storage: {
+        ...store,
+        getMany<T>(keys: string[]) {
+          reads.push(keys)
+          return store.getMany<T>(keys)
+        },
+      },
+    })
+    let values = await service.getCurrentSeasonSeries(2026, 1)
+    assert.deepEqual(reads, [['snowfall:2026-11-01', 'snowfall:2026-11-02']])
+    assert.equal(values.length, 171)
+    assert.deepEqual(values.slice(0, 3), [null, 8, null])
+  })
 })
 
 describe('alignResortSeries', () => {

@@ -1,4 +1,4 @@
-import { formatDate, getLocalDate } from './forecast-dates.ts'
+import { forecastKeys, formatDate, getLocalDate } from './forecast-dates.ts'
 import type { ForecastDay, ForecastRecord } from './snow-report.ts'
 import type { KeyValueStore } from './storage.ts'
 
@@ -41,11 +41,9 @@ export function forecastTotal(forecast: ForecastDay[], fetchedAt: string): Forec
 async function estimateHistory(store: KeyValueStore, current: ForecastTotal): Promise<ForecastTotal[]> {
   let first = shiftDate(current.date, 1 - HISTORY_DAYS)
   let last = shiftDate(current.date, current.days - 2)
-  let months = new Set([first.slice(0, 7), last.slice(0, 7)])
-  let records: Record<string, ForecastRecord & { _isMock?: boolean }> = {}
-  for (let month of months) {
-    Object.assign(records, await store.getAllByPrefix<ForecastRecord>(`forecast:${month}-`))
-  }
+  let dates: string[] = []
+  for (let date = first; date <= last; date = shiftDate(date, 1)) dates.push(date)
+  let records = await store.getMany<ForecastRecord & { _isMock?: boolean }>(dates.flatMap(forecastKeys))
   function revisions(key: string) {
     let record = records[`forecast:${key}`]
     return record?._isMock ? [] : record?.history ?? []

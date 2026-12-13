@@ -48,7 +48,7 @@ export async function loadSeasonContext(
 
   let label = seasonLabelForStartYear(startYear)
   // Both storage reads run alongside the snow report fetch; only the anchor needs its result.
-  let [data, own, liveTotal] = await Promise.all([getHistoricalSnowData(now), getCurrentSeasonSeries(startYear), liveTotalInput])
+  let [data, own, liveTotal] = await Promise.all([getHistoricalSnowData(now), getCurrentSeasonSeries(startYear, index), liveTotalInput])
   let resort = data.seasons.find((s) => s.label === label)
   let aligned = resort ? alignResortSeries(resort.values, index, liveTotal) : undefined
   let current = mergeCurrentSeason(aligned, own, index)

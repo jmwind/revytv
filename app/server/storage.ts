@@ -7,9 +7,9 @@ export type StorageMode = 'upstash-redis' | 'local-json'
 
 export interface KeyValueStore {
   get<T>(key: string): Promise<T | null>
+  getMany<T>(keys: string[]): Promise<Record<string, T>>
   set(key: string, value: unknown, ttlSeconds?: number | null): Promise<void>
   del(key: string): Promise<void>
-  getAllByPrefix<T>(prefix: string): Promise<Record<string, T>>
   getWithMock<T>(key: string, currentAmount?: number, date?: string): Promise<T | null>
   useUpstash(): boolean
   storageMode(): StorageMode
@@ -180,12 +180,12 @@ export async function del(key: string): Promise<void> {
 
 const MGET_CHUNK = 100
 
-// One KEYS plus one MGET per hundred keys, instead of a round trip per key.
-export async function getAllByPrefix<T>(prefix: string): Promise<Record<string, T>> {
+// All callers know their date ranges. Fetch those keys in parallel rather
+// than scanning Redis for every year before starting the data reads.
+export async function getMany<T>(keys: string[]): Promise<Record<string, T>> {
   let results: Record<string, T> = {}
   if (useUpstash()) {
     let client = getRedis()
-    let keys = await client.keys(`${prefix}*`)
     let chunks: string[][] = []
     for (let i = 0; i < keys.length; i += MGET_CHUNK) chunks.push(keys.slice(i, i + MGET_CHUNK))
     let valueChunks = await Promise.all(chunks.map((chunk) => client.mget<Array<T | null>>(...chunk)))
@@ -197,11 +197,10 @@ export async function getAllByPrefix<T>(prefix: string): Promise<Record<string, 
     })
     return results
   }
-  for (let [key, value] of Object.entries(readLocal())) {
-    if (key.startsWith(prefix)) {
-      let unwrapped = unwrapLocal<T>(value)
-      if (unwrapped !== null) results[key] = unwrapped
-    }
+  let data = readLocal()
+  for (let key of keys) {
+    let value = unwrapLocal<T>(data[key])
+    if (value !== null) results[key] = value
   }
   return results
 }
@@ -212,7 +211,7 @@ export async function getWithMock<T>(key: string, currentAmount?: number, date?:
   return localGetWithMock<T>(key, currentAmount, date)
 }
 
-export const storage: KeyValueStore = { get, set, del, getAllByPrefix, getWithMock, useUpstash, storageMode }
+export const storage: KeyValueStore = { get, getMany, set, del, getWithMock, useUpstash, storageMode }
 
 // In-memory store for tests and one-off scripts.
 export function createMemoryStore(initial: Record<string, unknown> = {}): KeyValueStore & { data: Record<string, unknown> } {
@@ -223,18 +222,18 @@ export function createMemoryStore(initial: Record<string, unknown> = {}): KeyVal
     async get<T>(key: string) {
       return key in data ? clone<T>(data[key]) : null
     },
+    async getMany<T>(keys: string[]) {
+      let results: Record<string, T> = {}
+      for (let key of keys) {
+        if (key in data) results[key] = clone<T>(data[key])
+      }
+      return results
+    },
     async set(key, value) {
       data[key] = clone(value)
     },
     async del(key) {
       delete data[key]
-    },
-    async getAllByPrefix<T>(prefix: string) {
-      let results: Record<string, T> = {}
-      for (let [key, value] of Object.entries(data)) {
-        if (key.startsWith(prefix)) results[key] = clone<T>(value)
-      }
-      return results
     },
     async getWithMock<T>(key: string) {
       return key in data ? clone<T>(data[key]) : null

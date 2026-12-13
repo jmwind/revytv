@@ -24,6 +24,12 @@ export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
+// The three persisted period keys for each calendar date.
+export function forecastKeys(date: string): string[] {
+  let key = `forecast:${date}`
+  return [key, `${key}:day`, `${key}:night`]
+}
+
 // weekOffset handles 10-day forecasts where day names repeat: the second
 // occurrence of "Saturday" is the following week.
 export function dayNameToDateKey(

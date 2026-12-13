@@ -143,18 +143,15 @@ export function createHistoricalService(deps: HistoricalDeps = {}) {
   }
 
   // Our own daily season-total records, placed on the season's Nov 1 .. Apr 20 axis.
-  async function getCurrentSeasonSeries(startYear: number): Promise<SeriesValues> {
+  async function getCurrentSeasonSeries(startYear: number, through = LAST_SEASON_INDEX): Promise<SeriesValues> {
     let values: SeriesValues = new Array<number | null>(SEASON_DAYS).fill(null)
-    let first = seasonIndexToDate(startYear, 0)
-    let last = seasonIndexToDate(startYear, LAST_SEASON_INDEX)
-    let records = await storage.getAllByPrefix<SeasonTotalRecord>('snowfall:')
-
-    for (let record of Object.values(records)) {
-      if (!record?.date || record.date < first || record.date > last) continue
-      let index = Math.round((Date.parse(record.date + 'T00:00:00Z') - Date.parse(first + 'T00:00:00Z')) / 86_400_000)
-      if (index >= 0 && index < SEASON_DAYS) values[index] = record.seasonTotal
-    }
-
+    let days = Math.min(through + 1, SEASON_DAYS)
+    let keys = Array.from({ length: days }, (_, i) => `snowfall:${seasonIndexToDate(startYear, i)}`)
+    let records = await storage.getMany<SeasonTotalRecord>(keys)
+    keys.forEach((key, i) => {
+      let record = records[key]
+      if (record && key === `snowfall:${record.date}`) values[i] = record.seasonTotal
+    })
     return values
   }
 
@@ -167,8 +164,8 @@ export function getHistoricalSnowData(now?: Date): Promise<HistoricalData> {
   return defaultService.getHistoricalSnowData(now)
 }
 
-export function getCurrentSeasonSeries(startYear: number): Promise<SeriesValues> {
-  return defaultService.getCurrentSeasonSeries(startYear)
+export function getCurrentSeasonSeries(startYear: number, through?: number): Promise<SeriesValues> {
+  return defaultService.getCurrentSeasonSeries(startYear, through)
 }
 
 // Carry the last known value forward over gaps. Leading nulls stay null.

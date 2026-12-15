@@ -3,6 +3,7 @@ import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle, RemixNode } from 'remix/component'
 
 import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
+import type { Drop } from './ski-free.ts'
 import type { TourHighlight } from './run-tour.ts'
 import { ChevronRight, SnowLoader } from './icons.tsx'
 
@@ -330,7 +331,7 @@ const style = css({
     bottom: '10px',
     left: '114px',
     zIndex: 5,
-    maxWidth: 'calc(100% - 254px)',
+    maxWidth: 'calc(100% - 337px)',
     height: '34px',
     padding: '6px 8px',
     fontFamily: 'var(--font-mono)',
@@ -355,6 +356,24 @@ const style = css({
   '& .fly svg, & .fly:hover': { color: 'var(--route)' },
   '& .fly.ski': {
     left: 'auto', right: '54px', color: 'var(--route-ink)', background: 'var(--route)', minHeight: '34px',
+  },
+  '& .fly.race': { right: '142px', background: 'var(--panel)', color: 'var(--ink)' },
+  '&.picking .stage > :not(canvas, .drop-info, .hud-zoom, .compass, .pins, .leaders), &.picking .legend, &.picking .fs-btn': { display: 'none' },
+  '&.picking canvas': { cursor: 'crosshair' },
+  '& .drop-info': {
+    position: 'absolute', zIndex: 6, top: 'max(16px,env(safe-area-inset-top))',
+    left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '12px',
+    width: 'max-content', maxWidth: 'calc(100% - 24px)', background: 'var(--panel)', color: 'var(--ink)',
+    borderRadius: '10px', padding: '10px 12px', boxShadow: '0 3px 16px rgb(0 22 46 / .23)',
+    fontSize: '15px', lineHeight: 1.3,
+  },
+  '& .drop-info small': { display: 'block', color: 'var(--ink-2)', fontSize: '12px', marginTop: '3px' },
+  '& .drop-info button': {
+    cursor: 'pointer', background: 'var(--panel-2)', color: 'var(--ink)',
+    padding: '9px', border: '1px solid var(--rule)', borderRadius: '6px',
+  },
+  '@media (min-width: 760px)': {
+    '& .drop-info': { top: 'auto', bottom: 'max(16px,env(safe-area-inset-bottom))' },
   },
   '&.playing .stage > :not(canvas, .ski-game), &.playing .legend': { display: 'none' },
   '&.playing canvas': { pointerEvents: 'none' },
@@ -441,7 +460,7 @@ const style = css({
   '@media (max-width: 900px)': {
     '& .compass': { top: '52px', left: '10px', width: '36px', height: '36px' },
     '& .drag-hint': { display: 'none' },
-    '& .fly.ski': { bottom: '51px', right: '54px' },
+    '& .fly.ski': { bottom: '51px' },
     '& .run-picker': { maxWidth: 'calc(100% - 170px)' },
   },
   '@media (max-width: 720px)': {
@@ -579,7 +598,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let pauseTour: (() => void) | null = null
   let fly: (() => void) | null = null
   let game: (() => RemixNode) | undefined
-  let launch: (() => void) | undefined
+  let launch: ((drop?: Drop) => void) | undefined
+  let picking = false
+  let missed = false
+  let pickMode: ((active: boolean) => void) | undefined
   let preparing = false
   let gameError = false
   let loading = true
@@ -871,7 +893,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let setFullscreenState = (next: boolean) => {
         if (isFullscreen === next) return
         isFullscreen = next
-        document.body.style.overflow = next || game ? 'hidden' : ''
+        document.body.style.overflow = next || game || picking ? 'hidden' : ''
         handle.update()
         handle.queueTask(() => resize())
       }
@@ -898,28 +920,53 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           setFullscreenState(false)
         }
       }
-      launch = async () => {
+      pickMode = (active) => {
+        let fromTour = flying
+        takeControl()
+        gameError = false
+        picking = active
+        missed = false
+        document.body.style.overflow = active || isFullscreen ? 'hidden' : ''
+        handle.update()
+        handle.queueTask(() => {
+          resize()
+          if (active) {
+            if (fromTour) {
+              cur = { ...home, el: 0.68, target: home.target.clone() }
+              goal = { ...cur,target: cur.target.clone() }
+            }
+            canvasEl?.focus({ preventScroll: true })
+          } else stageEl?.querySelector<HTMLButtonElement>('.free')?.focus({ preventScroll: true })
+        })
+      }
+      launch = async (drop) => {
         if (preparing || game) return
         preparing = true
         gameError = false
         handle.update()
         try {
-          let { SkiGame } = await import('./ski-game.tsx')
+          let [{ SkiGame }, wild] = await Promise.all([
+            import('./ski-game.tsx'), drop ? import('./ski-wild.ts') : undefined,
+          ])
           if (handle.signal.aborted) return
+          if (drop && !picking) return
+          let free = drop && wild ? wild.freeMountain(grid, data.local, drop, lite) : undefined
+          picking = false
           takeControl()
           document.body.style.overflow = 'hidden'
-          let leave = () => {
+          let leave = (again = false) => {
             game = undefined
             lastMotionFrame = 0
+            if (again) return pickMode?.(true)
             document.body.style.overflow = isFullscreen ? 'hidden' : ''
             handle.update()
             handle.queueTask(() => {
               resize()
-              stageEl?.querySelector<HTMLButtonElement>('.ski')?.focus({ preventScroll: true })
+              stageEl?.querySelector<HTMLButtonElement>(free ? '.free' : '.race')?.focus({ preventScroll: true })
             })
           }
           game = () => <SkiGame renderer={renderer} grid={grid} valley={terrain.uniforms.uValley.value}
-            selected={selected} lite={lite} leave={leave} />
+            selected={selected} lite={lite} leave={leave} free={free} />
         } catch {
           gameError = true
         } finally {
@@ -929,7 +976,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       }
       let onKeyDown = (e: KeyboardEvent) => {
         if (game) return
-        if (e.key === 'Escape' && flying) {
+        if (e.key === 'Escape' && picking) pickMode?.(false)
+        else if (e.key === 'Escape' && flying) {
           takeControl()
         } else if (e.key === 'Escape' && isFullscreen) {
           toggleFullscreenFn?.()
@@ -1195,7 +1243,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
         let pair = touchPair()
         if (pair) pinch = { ...pair, view: { ...goal, target: goal.target.clone() } }
-        tap = !wasFlying && layers.runs === 'status' && activePointers.size === 1 && e.button === 0 && !e.shiftKey
+        tap = !wasFlying && (picking || layers.runs === 'status') && activePointers.size === 1 && e.button === 0 && !e.shiftKey
           ? { x: e.clientX, y: e.clientY } : null
         canvasEl?.setPointerCapture(e.pointerId)
       }
@@ -1226,12 +1274,20 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         raycaster.setFromCamera(new THREE.Vector2(2 * x - 1, 1 - 2 * y), camera)
         return raycaster.intersectObject(terrainMesh, false)[0]?.point
       }
+      function dropAt(point?: THREE.Vector3) {
+        if (point) launch?.({ x: point.x * 1000, z: point.z * 1000 })
+        else {
+          missed = true
+          handle.update()
+        }
+      }
       let onPointerUp = (e: PointerEvent) => {
         if (!activePointers.delete(e.pointerId)) return
         pinch = null
         if (tap && e.type === 'pointerup') {
           let point = pickTerrain(e)
-          selectRunFn?.(point ? nearestRun(point.x, point.z) : '')
+          if (picking) dropAt(point)
+          else selectRunFn?.(point ? nearestRun(point.x, point.z) : '')
         }
         tap = null
         try {
@@ -1243,7 +1299,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (e.deltaY) zoomByFn?.(wheelZoom(e.deltaY, e.deltaMode, stageSize.h, e.ctrlKey))
       }
       let onFocus = (e: MouseEvent) => {
-        if (layers.runs === 'status' || e.shiftKey || e.button !== 0) return
+        if (picking || layers.runs === 'status' || e.shiftKey || e.button !== 0) return
         let point = pickTerrain(e)
         if (!point) return
         takeControl()
@@ -1253,6 +1309,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         scheduleFrame()
       }
       let navigateKey = (event: KeyboardEvent) => {
+        if (picking && event.key === 'Enter') {
+          event.preventDefault()
+          raycaster.setFromCamera(new THREE.Vector2(), camera)
+          return dropAt(raycaster.intersectObject(terrainMesh, false)[0]?.point)
+        }
         let dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')
         let dy = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown')
         if (!dx && !dy) return
@@ -1330,7 +1391,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     let hasOccluded = showZones && pins.some((p) => p.visible && p.occluded)
     return (
       <section
-        class={game ? 'panel fullscreen playing' : isFullscreen ? 'panel fullscreen' : 'panel'}
+        class={game ? 'panel fullscreen playing' : picking ? 'panel fullscreen picking' : isFullscreen ? 'panel fullscreen' : 'panel'}
         aria-label="Mount Mackenzie 3D terrain, run and zone status"
         mix={[style, ref((node) => (sectionEl = node))]}
       >
@@ -1338,7 +1399,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           <canvas
             class={panMode ? 'pan' : ''}
             tabindex={loading || unavailable || game ? -1 : 0}
-            aria-label={`Mount Mackenzie. Drag or use arrow keys to ${panMode ? 'pan' : 'orbit'}. Hold Shift or use two fingers to pan. ${statusMode ? 'Tap a run to inspect it.' : 'Double-click terrain to focus.'}`}
+            aria-label={picking ? 'Tap the mountain to free ski or press Enter to ski from the centre. Arrow keys orbit, Shift and arrows pan.' : `Mount Mackenzie. Drag or use arrow keys to ${panMode ? 'pan' : 'orbit'}. Hold Shift or use two fingers to pan. ${statusMode ? 'Tap a run to inspect it.' : 'Double-click terrain to focus.'}`}
             mix={ref((node) => (canvasEl = node))}
           ></canvas>
           {highlight ? tourOverlay(highlight, stageSize, handle.props.zones) : null}
@@ -1500,9 +1561,23 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </button>
           ) : null}
           {!loading && !unavailable && (
-            <button type="button" class="fly ski" disabled={preparing} mix={on('click', () => launch?.())}>
-              {preparing ? 'Loading…' : gameError ? 'Retry ski' : 'Ski Revy'}
-            </button>
+            <>
+              <button type="button" class="fly ski race" title="Ski Revy · Timed courses" disabled={preparing} mix={on('click', () => launch?.())}>
+                {preparing && !picking ? 'Loading…' : gameError ? 'Retry' : 'Race'}
+              </button>
+              <button type="button" class="fly ski free" disabled={preparing} mix={on('click', () => pickMode?.(true))}>
+                Free ski
+              </button>
+            </>
+          )}
+          {picking && (
+            <div class="drop-info">
+              <div role="status">
+                <b>{preparing ? 'Loading free ski…' : gameError ? 'Load failed · Tap to retry' : missed ? 'Pick a spot on Mount Mackenzie' : 'Tap the mountain to drop in'}</b>
+                <small>Drag to orbit · Zoom to explore · Simulated terrain</small>
+              </div>
+              <button type="button" mix={on('click',() => pickMode?.(false))}>Cancel</button>
+            </div>
           )}
           {game?.()}
           {flying && !loading ? (

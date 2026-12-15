@@ -6,7 +6,15 @@ const { clamp, lerp, smoothstep } = MathUtils
 
 export const routes = [
   { name: 'Hollywood', start: 50.9628, type: 'Cruiser', width: 20, spacing: 68, swing: 7.6, trees: 1 },
-  { name: 'Greely Bowl', start: 50.9655, type: 'Open powder', width: 32, spacing: 63, swing: 10, trees: 0.32 },
+  {
+    name: 'Greely Bowl',
+    start: 50.9655,
+    type: 'Open powder',
+    width: 32,
+    spacing: 63,
+    swing: 10,
+    trees: 0.32,
+  },
   { name: 'Snow Rodeo', start: 50.9625, type: 'Long descent', width: 23, spacing: 56, swing: 9, trees: 0.82 },
 ]
 export type Route = (typeof routes)[number]
@@ -104,8 +112,10 @@ export interface Controls {
   jump: boolean
 }
 
-export function descent(course: Course) {
-  let state = {
+export function riderState() {
+  return {
+    z: 0,
+    elevation: 0,
     s: 0,
     x: 0,
     speed: 7,
@@ -123,6 +133,10 @@ export function descent(course: Course) {
     maxSpeed: 0,
     finished: false,
   }
+}
+
+export function descent(course: Course) {
+  let state = riderState()
   function step(dt: number, input: Controls) {
     if (state.finished) return
     let p = state
@@ -138,7 +152,11 @@ export function descent(course: Course) {
       p.heading += (p.edge * 0.83 - p.heading) * (1 - Math.exp(-dt * 5))
       let drag = lerp(0.0078, 0.0045, p.tuck)
       let acceleration = (9.81 * grade) / Math.hypot(1, grade) - 0.25 - drag * p.speed ** 2
-      p.speed = clamp(p.speed + dt * (acceleration - 1.7 * Math.abs(p.edge) - (input.brake ? 11 : 0)), 2.5, 32)
+      p.speed = clamp(
+        p.speed + dt * (acceleration - 1.7 * Math.abs(p.edge) - (input.brake ? 11 : 0)),
+        2.5,
+        32,
+      )
       if (input.jump && p.impact === 0) {
         p.verticalSpeed = 4.1 + p.speed * 0.05 - grade * p.speed * Math.cos(p.heading)
         p.airTime = 0
@@ -155,16 +173,7 @@ export function descent(course: Course) {
       p.edge = 0
       p.speed = Math.max(2.5, p.speed * 0.72)
     }
-    if (!grounded || (input.jump && p.impact === 0)) {
-      p.airTime += dt
-      p.air += before - course.height(p.s, p.x) + p.verticalSpeed * dt - 4.905 * dt * dt
-      p.verticalSpeed -= 9.81 * dt
-      if (p.air <= 0) {
-        p.longest = Math.max(p.longest, p.airTime)
-        p.air = p.verticalSpeed = 0
-        p.impact = 1
-      }
-    }
+    if (!grounded || (input.jump && p.impact === 0)) flight(p, dt, before - course.height(p.s, p.x))
     p.maxSpeed = Math.max(p.speed, p.maxSpeed)
     let gate = course.gates[p.next]
     if (gate && p.s >= gate.s) {
@@ -176,3 +185,14 @@ export function descent(course: Course) {
   return { state, step }
 }
 export type Rider = ReturnType<typeof descent>['state']
+
+export function flight(p: Rider, dt: number, drop: number) {
+  p.airTime += dt
+  p.air += drop + p.verticalSpeed * dt - 4.905 * dt * dt
+  p.verticalSpeed -= 9.81 * dt
+  if (p.air <= 0) {
+    p.longest = Math.max(p.longest, p.airTime)
+    p.air = p.verticalSpeed = 0
+    p.impact = 1
+  }
+}

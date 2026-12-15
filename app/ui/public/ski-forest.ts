@@ -60,15 +60,7 @@ function firs() {
   return canvas
 }
 
-export function forest(course: Course, atlas: T.CanvasTexture) {
-  let rand = randomSequence(),
-    count = Math.floor(course.length * course.route.trees * 1.75)
-  let map = document.createElement('canvas')
-  map.width = 512
-  map.height = course.length > 1100 ? 4096 : 2048
-  let ctx = map.getContext('2d')!
-  ctx.scale(map.width / (border * 2), map.height / (course.length + margin * 2))
-  ctx.translate(border, margin)
+export function treeMesh(atlas: T.CanvasTexture, count: number) {
   let geometry = new T.PlaneGeometry(1, 1)
   let material = new T.ShaderMaterial({
     uniforms: { atlas: { value: atlas } },
@@ -82,6 +74,8 @@ export function forest(course: Course, atlas: T.CanvasTexture) {
         p.y+=(position.y+.5)*instanceMatrix[1][1];
         vUv=vec2((uv.x+instanceMatrix[2][2])*.25,uv.y);
         float d=distance(cameraPosition,origin);
+        // Clear the chase camera as it swings past a trunk.
+        if (length(cameraPosition.xz-origin.xz)<6.6) p=origin;
         haze=smoothstep(32.,435.,d);
         brightness=instanceMatrix[0][1];
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -100,6 +94,19 @@ export function forest(course: Course, atlas: T.CanvasTexture) {
   })
   let trees = new T.InstancedMesh(geometry, material, count)
   trees.frustumCulled = false
+  return trees
+}
+
+export function forest(course: Course, atlas: T.CanvasTexture) {
+  let rand = randomSequence(),
+    count = Math.floor(course.length * course.route.trees * 1.75)
+  let map = document.createElement('canvas')
+  map.width = 512
+  map.height = course.length > 1100 ? 4096 : 2048
+  let ctx = map.getContext('2d')!
+  ctx.scale(map.width / (border * 2), map.height / (course.length + margin * 2))
+  ctx.translate(border, margin)
+  let trees = treeMesh(atlas, count)
   let matrix = new T.Matrix4()
   for (let i = 0; i < count; i++) {
     let s = rand() * (course.length + 40) - 12,

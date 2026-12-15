@@ -1,5 +1,6 @@
 import * as T from './terrain-three.ts'
 import type { Course, Controls, Grid, Rider } from './ski-course.ts'
+import type { FreeMountain } from './ski-wild.ts'
 import { createRider } from './ski-rider.ts'
 import { forest, markers, treeAtlas } from './ski-forest.ts'
 import { mountains, randomSequence, snowfield } from './ski-snow.ts'
@@ -46,7 +47,12 @@ function powder(count: number) {
   let mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), material, count)
   mesh.frustumCulled = false
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  let particles = Array.from({ length: count }, () => ({ age: 1, pos: new Vector3(), vel: new Vector3(), size: 0 }))
+  let particles = Array.from({ length: count }, () => ({
+    age: 1,
+    pos: new Vector3(),
+    vel: new Vector3(),
+    size: 0,
+  }))
   let m = new T.Matrix4(),
     random = randomSequence(),
     index = 0,
@@ -110,9 +116,28 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
   let priorRatio = renderer.getPixelRatio()
   let cleanRun: (() => void) | undefined
   let tracks: (p: Rider) => void
-  let flags: ReturnType<typeof markers>
+  let flags: ReturnType<typeof markers> | undefined
+  let free: FreeMountain | undefined
   let course: Course
+  function explore(mountain: FreeMountain) {
+    cleanRun?.()
+    free = mountain
+    let { field, trees, noise, shade, update } = mountain.mount(atlas, shadow.texture, matrix)
+    let group = new T.Group()
+    group.add(field, trees)
+    scene.add(group)
+    tracks = update
+    flags = undefined
+    cleanRun = () => {
+      scene.remove(group)
+      release(group)
+      noise.dispose()
+      shade.dispose()
+    }
+    snow.reset()
+  }
   function select(next: Course) {
+    free = undefined
     cleanRun?.()
     course = next
     let { trees, shade } = forest(course, atlas)
@@ -139,32 +164,46 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
   let follow = 0
   function draw(p: Rider, input: Controls, dt: number, preview: boolean) {
     tracks(p)
-    flags.advance(p.next)
-    let base = course.point(p.s, p.x, character.position)
-    course
-      .point(p.s + 2, p.x, forward)
-      .sub(course.point(p.s - 2, p.x, back))
-      .normalize()
-    course
-      .point(p.s, p.x + 1, right)
-      .sub(base)
-      .normalize()
+    let base = character.position
+    if (free) {
+      let ax = Math.cos(p.heading),
+        az = Math.sin(p.heading)
+      let gx = (free.height(p.x + 1, p.z) - free.height(p.x - 1, p.z)) / 2
+      let gz = (free.height(p.x, p.z + 1) - free.height(p.x, p.z - 1)) / 2
+      base.set(p.x, p.elevation, p.z)
+      forward.set(az, az * gx - ax * gz, -ax).normalize()
+      right.set(ax, ax * gx + az * gz, az).normalize()
+    } else {
+      flags?.advance(p.next)
+      course.point(p.s, p.x, base)
+      course
+        .point(p.s + 2, p.x, forward)
+        .sub(course.point(p.s - 2, p.x, back))
+        .normalize()
+      course
+        .point(p.s, p.x + 1, right)
+        .sub(base)
+        .normalize()
+    }
     normal.crossVectors(right, forward).normalize()
     right.crossVectors(forward, normal).normalize()
     pose.makeBasis(right, normal, back.copy(forward).negate())
     character.quaternion.setFromRotationMatrix(pose)
-    skier.root.rotation.set(-Math.min(0.31, p.air * 0.17), -p.heading, 0, 'YXZ')
+    skier.root.rotation.set(-Math.min(0.31, p.air * 0.17), free ? 0 : -p.heading, 0, 'YXZ')
     skier.pose(p)
     snow.update(dt, p, right, input, base)
     base.y += p.air + 0.024
     // Keep the horizon stable and let the camera follow the turn after the skis.
     if (!p.s) follow = 0
-    follow += (p.heading * 0.56 - follow) * (1 - Math.exp(-dt * 4))
+    follow += ((free ? -p.edge * 0.32 : p.heading * 0.56) - follow) * (1 - Math.exp(-dt * 4))
     let portrait = camera.aspect < 0.9
     let side = preview ? -0.95 : -follow * 3.5
     let distance = (preview && !portrait ? 3.95 : 5.08) + Math.min(1, p.speed * 0.037)
     camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
     camera.position.y += 1.93 - p.air * 0.7 + p.impact * 0.12
+    if (free) {
+      camera.position.y = Math.max(camera.position.y, free.height(camera.position.x, camera.position.z) + 1.2)
+    }
     target.copy(base).addScaledVector(forward, 1.4)
     target.y += (preview && portrait ? 0.68 : 1.48) - p.air * 0.18
     if (preview && !portrait) target.addScaledVector(right, -0.72)
@@ -179,6 +218,7 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     far.updateProjectionMatrix()
     // Shadow map of the posed athlete. Only the character needs this pass.
     sun.position.copy(right).multiplyScalar(7).addScaledVector(forward, -3)
+    if (free) sun.position.set(7, 6, -3)
     sun.position.y = 6
     cast.position.copy(base).add(sun.position)
     cast.lookAt(base)
@@ -204,5 +244,5 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     atlas.dispose()
     renderer.setPixelRatio(priorRatio)
   }
-  return { select, draw, resize, dispose }
+  return { select, explore, draw, resize, dispose }
 }

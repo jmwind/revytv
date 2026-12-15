@@ -105,10 +105,9 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
   geometry.setAttribute('uv', new T.BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  let noise = noiseMap()
+  let { field, noise, cuts } = snowSurface(geometry, shade, shadow, lightView, course.length)
   // Save the last eight metres of paired tracks in half-metre intervals.
   // The snow shader reads them in trail space, leaving gaps over jumps.
-  let cuts = new Float32Array(17).fill(100)
   let previousS = 0,
     previousX = 0
   function carve(p: Rider) {
@@ -122,10 +121,26 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
     previousX = p.x
     field.material.uniforms.cutStart!.value = end
   }
+  return { field, noise, carve }
+}
+
+export function snowSurface(
+  geometry: T.BufferGeometry,
+  shade: T.Texture,
+  shadow: T.Texture,
+  lightView: T.Matrix4,
+  length = 0,
+) {
+  let noise = noiseMap()
+  let cuts = new Float32Array(17).fill(100)
+  let patch = new T.Vector3(),
+    track = new T.Vector3()
   let field = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
       uniforms: {
+        shadeBounds: { value: patch },
+        track: { value: track },
         cuts: { value: cuts },
         cutStart: { value: 0 },
         noiseTile: { value: noise },
@@ -150,10 +165,13 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
       varying vec2 trail, light;
       uniform sampler2D noiseTile, shade, shadow;
       uniform float cuts[17], cutStart;
+      uniform vec3 shadeBounds, track;
       void main(){
-        vec2 uv = vec2(.5+trail.x/${border * 2}.0, (trail.y+${margin}.0)/${course.length + 2 * margin}.0);
+        vec2 uv = ${length ? `vec2(.5+trail.x/${border * 2}.0, (trail.y+${margin}.0)/${length + 2 * margin}.0)` : '(p.xz-shadeBounds.xy)/shadeBounds.z+.5'};
+
         float d=length(cameraPosition-p);
         float forest=texture2D(shade,uv).a;
+        ${length ? '' : 'forest*=1.-smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5)));'}
         float rider=texture2D(shadow,light).a;
         float penumbra=1.-(1.-forest)*(1.-rider*.92);
         vec2 t=trail * vec2(.86,.34);
@@ -165,18 +183,25 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
         vec3 snow = mix(vec3(.58,.705,.875),vec3(1.01,.997,.96),smoothstep(.13,.86,sun+variation));
         snow += variation + .12*smoothstep(.9,1.,granules.b);
         // Previous skiers' parallel grooves meander independently of the gates.
-        for(int i=0;i<3;i++){
+        ${
+          length
+            ? `for(int i=0;i<3;i++){
           float j=float(i);
           float lane = trail.x + (j-1.)*8. + sin(trail.y*(.063+j*.021)+j*12.)*(6.+j*2.);
           float rut=abs(abs(lane)-.18);
           snow += (.056*(1.-smoothstep(.035,.098,rut))-.122*(1.-smoothstep(.018,.057,rut)))*(1.-smoothstep(10.,41.,d));
         }
-        float along = cutStart-2.*trail.y;
+        vec2 local=trail;`
+            : `
+        vec2 delta=p.xz-track.xy;
+        vec2 local=vec2(dot(delta,vec2(cos(track.z),sin(track.z))),dot(delta,vec2(sin(track.z),-cos(track.z))));`
+        }
+        float along = cutStart-2.*local.y;
         if (along>=0. && along<16.) {
           int k=int(along);
           if(cuts[k]<90. && cuts[k+1]<90.) {
             float x=mix(cuts[k],cuts[k+1],fract(along));
-            float groove=abs(abs(trail.x-x)-.184);
+            float groove=abs(abs(local.x-x)-.184);
             snow += .09*(1.-smoothstep(.045,.12,groove))-.235*(1.-smoothstep(.028,.067,groove));
           }
         }
@@ -186,5 +211,5 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
     `,
     }),
   )
-  return { field, noise, carve }
+  return { field, noise, cuts, patch, track }
 }

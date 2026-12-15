@@ -2,6 +2,7 @@ import { css, on, ref, type Handle } from 'remix/component'
 import type { Texture, WebGLRenderer } from './terrain-three.ts'
 import { buildCourse, descent, routes, type Controls, type Grid } from './ski-course.ts'
 import { snowAudio } from './ski-audio.ts'
+import type { FreeMountain } from './ski-wild.ts'
 import { skiScene } from './ski-scene.ts'
 
 const style = css({
@@ -98,6 +99,31 @@ const style = css({
       transform: 'none',
     },
   },
+  '& button.overhead': {
+    position: 'absolute',
+    right: 'max(var(--gap),env(safe-area-inset-right))',
+    top: 'calc(max(var(--gap),env(safe-area-inset-top)) + 51px)',
+    width: 'clamp(110px, 29vw, 210px)',
+    padding: 0,
+    overflow: 'hidden',
+    border: '2px solid var(--glass)',
+    borderRadius: '12px',
+    boxShadow: '0 2px 12px rgb(0 20 45 / .25)',
+  },
+  '& .overhead canvas': { position: 'static', width: '100%', height: 'auto' },
+  '& .overhead span': {
+    display: 'block',
+    padding: '4px',
+    font: '600 11px var(--font-cond)',
+    color: 'var(--ink)',
+    background: 'var(--panel)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  '@media (max-height: 510px)': {
+    '& button.overhead': { width: 'clamp(96px, 34vh, 138px)' },
+  },
   '& .toast': {
     position: 'absolute',
     top: '23%',
@@ -179,7 +205,8 @@ interface GameProps {
   valley: Texture
   lite: boolean
   selected: string
-  leave: () => void
+  free?: FreeMountain
+  leave: (pick?: boolean) => void
 }
 
 const actions = new Map([
@@ -195,15 +222,23 @@ const actions = new Map([
 ])
 
 export function SkiGame(handle: Handle<GameProps>) {
-  let { renderer, grid, lite, valley, leave, selected } = handle.props
+  let { renderer, grid, lite, valley, leave, selected, free } = handle.props
   let route = routes.find((r) => selected.startsWith(r.name)) ?? routes[0]!
-  let course = buildCourse(grid, route)
-  let run = descent(course)
+  let course = free ? undefined : buildCourse(grid, route)
+  let run = free?.run ?? descent(course!)
+  let minimap: HTMLCanvasElement
+  let wide = false
+  let areaLabel: HTMLElement
+  function updateMap(force = false) {
+    if (!free || !minimap || !areaLabel) return
+    let name = free.drawMap(minimap, run.state, wide, force)
+    if (areaLabel.textContent !== name) areaLabel.textContent = name
+  }
   let sound: ReturnType<typeof snowAudio> | undefined
   let best = 0
   let guide: HTMLElement
   let world: ReturnType<typeof skiScene> | undefined
-  let mode: 'choose' | 'playing' | 'paused' | 'finish' = 'choose'
+  let mode: 'choose' | 'playing' | 'paused' | 'finish' = free ? 'playing' : 'choose'
   let host: HTMLDivElement,
     speed: HTMLElement,
     time: HTMLElement,
@@ -222,7 +257,7 @@ export function SkiGame(handle: Handle<GameProps>) {
     return false
   }
   function result() {
-    return run.state.time + (course.gates.length - run.state.hits) * 3
+    return run.state.time + (course!.gates.length - run.state.hits) * 3
   }
   function record() {
     let score = result(),
@@ -259,7 +294,7 @@ export function SkiGame(handle: Handle<GameProps>) {
   }
   function start(restart: boolean) {
     stop()
-    if (restart) {
+    if (restart && course) {
       run = descent(course)
       world?.select(course)
       messageUntil = 0
@@ -297,23 +332,32 @@ export function SkiGame(handle: Handle<GameProps>) {
     }
     world?.draw(p, input, dt, false)
     sound?.update(p, input, p.hits > hits)
-    let gate = course.gates[p.next]
-    let cue = gate && Math.abs(gate.x - p.x) > gate.radius * 0.75 ? (gate.x < p.x ? '←' : '→') : '↑'
-    let hint = gate
-      ? cue + ' ' + Math.ceil(gate.s - p.s) + ' m'
-      : 'Finish · ' + Math.ceil(course.length - p.s) + ' m'
-    if (guide.textContent !== hint) guide.textContent = hint
-    speed.textContent = Math.round(p.speed * 3.6) + ''
-    time.textContent = p.time.toFixed(1) + ' s'
-    count.textContent = p.hits + ' / ' + course.gates.length + ' gates'
-    progress.style.transform = 'scaleX(' + p.s / course.length + ')'
+    let kmh = Math.round(p.speed * 3.6) + ''
+    if (speed.textContent !== kmh) speed.textContent = kmh
+    if (free) {
+      updateMap()
+      let elevation = Math.round(p.elevation + 440) + ' m elev'
+      let distance = Math.round(p.s) + ' m skied'
+      if (time.textContent !== elevation) time.textContent = elevation
+      if (count.textContent !== distance) count.textContent = distance
+    } else if (course) {
+      let gate = course.gates[p.next]
+      let cue = gate && Math.abs(gate.x - p.x) > gate.radius * 0.75 ? (gate.x < p.x ? '←' : '→') : '↑'
+      let hint = gate
+        ? cue + ' ' + Math.ceil(gate.s - p.s) + ' m'
+        : 'Finish · ' + Math.ceil(course.length - p.s) + ' m'
+      if (guide.textContent !== hint) guide.textContent = hint
+      time.textContent = p.time.toFixed(1) + ' s'
+      count.textContent = p.hits + ' / ' + course.gates.length + ' gates'
+      progress.style.transform = 'scaleX(' + p.s / course.length + ')'
+    }
     if (p.next !== last) {
       toast.textContent = p.hits > hits ? 'Gate clear' : 'Missed gate'
       messageUntil = p.time + 0.85
     } else if (p.time > messageUntil) toast.textContent = p.air > 0 ? p.airTime.toFixed(1) + ' s air' : ''
     if (p.finished) {
       stop()
-      record()
+      if (!free) record()
       void sound?.pause()
       mode = 'finish'
       handle.update()
@@ -323,13 +367,15 @@ export function SkiGame(handle: Handle<GameProps>) {
   handle.queueTask(() => {
     if (handle.signal.aborted) return
     world = skiScene(renderer, grid, valley, lite)
-    world.select(course)
+    if (free) world.explore(free)
+    else world.select(course!)
     host.focus({ preventScroll: true })
     let resize = () => {
       world?.resize()
       world?.draw(run.state, input, 0, mode === 'choose')
     }
     resize()
+    if (free) frame = requestAnimationFrame(tick)
     let observer = new ResizeObserver(resize)
     observer.observe(host)
     let { signal } = handle
@@ -363,7 +409,8 @@ export function SkiGame(handle: Handle<GameProps>) {
           return
         }
         if (e.key === 'Enter' && e.target === host && mode !== 'playing') {
-          start(mode === 'finish')
+          if (free && mode === 'finish') leave(true)
+          else start(mode === 'finish')
           return
         }
         let action = actions.get(e.code)
@@ -421,7 +468,7 @@ export function SkiGame(handle: Handle<GameProps>) {
         mix={[style, ref((n) => (host = n))]}
       >
         <div class="chrome">
-          <span class="title">{choosing ? 'Ski Revy' : route.name}</span>
+          <span class="title">{free ? 'Free ski' : choosing ? 'Ski Revy' : route.name}</span>
           <div>
             {typeof AudioContext !== 'undefined' && (
               <button
@@ -450,14 +497,14 @@ export function SkiGame(handle: Handle<GameProps>) {
                 Pause
               </button>
             )}
-            <button type="button" mix={on('click', leave)}>
+            <button type="button" mix={on('click', () => leave())}>
               Exit game
             </button>
           </div>
         </div>
         {playing ? (
           <>
-            <div class="progress" mix={ref((n) => (progress = n))}></div>
+            {!free && <div class="progress" mix={ref((n) => (progress = n))}></div>}
             <div class="readings">
               <div class="speed">
                 <b mix={ref((n) => (speed = n))}></b> <small>km/h</small>
@@ -465,7 +512,37 @@ export function SkiGame(handle: Handle<GameProps>) {
               <small mix={ref((n) => (time = n))}></small>
               <small mix={ref((n) => (count = n))}></small>
             </div>
-            <div class="line" mix={ref((n) => (guide = n))}></div>
+            {free ? (
+              <button
+                type="button"
+                class="overhead"
+                title="Toggle nearby or whole mountain"
+                aria-label="Whole mountain map"
+                aria-pressed={wide}
+                mix={on('click', () => {
+                  wide = !wide
+                  updateMap(true)
+                  handle.update()
+                })}
+              >
+                <canvas
+                  width="400"
+                  height="400"
+                  aria-label="North-up map with ski tracks and heading"
+                  mix={ref((n) => {
+                    minimap = n
+                  })}
+                />
+                <span
+                  mix={ref((n) => {
+                    areaLabel = n
+                    updateMap(true)
+                  })}
+                ></span>
+              </button>
+            ) : (
+              <div class="line" mix={ref((n) => (guide = n))}></div>
+            )}
             <div class="toast" mix={ref((n) => (toast = n))}></div>
             <div class="pads">
               <div>
@@ -482,8 +559,20 @@ export function SkiGame(handle: Handle<GameProps>) {
         ) : (
           <div class="card">
             <div class="eyebrow">Mt. Mackenzie · BC</div>
-            <h2>{choosing ? 'Pick your line' : finished ? 'Run complete' : 'Paused'}</h2>
-            {choosing ? (
+            <h2>
+              {choosing ? 'Pick your line' : finished ? (free ? 'Edge of map' : 'Run complete') : 'Paused'}
+            </h2>
+            {free ? (
+              <>
+                <p>
+                  {Math.round(p.s)} m skied · {Math.round(free.run.start - p.elevation)} m descent
+                </p>
+                <p>
+                  {Math.round(p.maxSpeed * 3.6)} km/h top speed · {p.longest.toFixed(1)} s best air
+                </p>
+                <p>Tap the map to zoom. Runs are white, lifts are gold and your track is blue.</p>
+              </>
+            ) : choosing ? (
               <>
                 <div class="runs">
                   {routes.map((r) => (
@@ -499,8 +588,8 @@ export function SkiGame(handle: Handle<GameProps>) {
                   ))}
                 </div>
                 <p>
-                  {course.length.toLocaleString('en-CA')} m course · {course.vertical} m drop ·{' '}
-                  {course.gates.length} gates
+                  {course!.length.toLocaleString('en-CA')} m course · {course!.vertical} m drop ·{' '}
+                  {course!.gates.length} gates
                 </p>
                 <p>Ski between the flags. Each miss adds 3 s. Simulated conditions.</p>
               </>
@@ -513,7 +602,7 @@ export function SkiGame(handle: Handle<GameProps>) {
                   </p>
                 )}
                 <p>
-                  {p.hits} of {course.gates.length} gates · {p.time.toFixed(1)} s
+                  {p.hits} of {course!.gates.length} gates · {p.time.toFixed(1)} s
                 </p>
                 <p>
                   {Math.round(p.maxSpeed * 3.6)} km/h top speed · {p.longest.toFixed(1)} s best air
@@ -522,14 +611,22 @@ export function SkiGame(handle: Handle<GameProps>) {
             )}
             {!finished && <p class="keys">← → Carve · ↑ Tuck · ↓ Brake · Space Jump</p>}
             <div class="actions">
-              {!choosing && (
-                <button type="button" mix={on('click', () => choose())}>
-                  Change run
+              {free ? (
+                <button type="button" class={finished ? 'drop' : ''} mix={on('click', () => leave(true))}>
+                  New drop
+                </button>
+              ) : (
+                !choosing && (
+                  <button type="button" mix={on('click', () => choose())}>
+                    Change run
+                  </button>
+                )
+              )}
+              {!(free && finished) && (
+                <button type="button" class="drop" mix={on('click', () => start(finished))}>
+                  {choosing ? 'Drop in' : finished ? 'Ski again' : 'Resume'}
                 </button>
               )}
-              <button type="button" class="drop" mix={on('click', () => start(finished))}>
-                {choosing ? 'Drop in' : finished ? 'Ski again' : 'Resume'}
-              </button>
             </div>
           </div>
         )}

@@ -146,16 +146,24 @@ elevations. The map is intended for orientation only.
 
 ### Ski Revy
 
-Choose **Ski Revy** on the map, pick Hollywood, Greely Bowl or Snow Rodeo and
-select **Drop in**. Carve with the left and right arrows, tuck with up, brake
-with down and jump with Space. WASD and touch buttons work too. Press P to
-pause or resume. Each missed gate adds three seconds. Best adjusted times stay
-in this browser. Sound is opt-in.
+Choose **Free ski** and tap any point on the 3D resort terrain, or press
+Enter to drop at the centre of the view. Steer freely across the mountain.
+The north-up map shows your heading in red, your track in blue, runs in
+white and lifts in gold. Tap it to switch between nearby terrain and the
+whole mountain. Choose **Pause → New drop** to start somewhere else.
 
-The game reuses the map renderer, elevation grid, valley image and mapped
-centrelines. It follows each course downhill while you steer across its width.
-The real elevation profile is smoothed and the snow, trees, rollers and gates
-are simulated. Game availability is independent of real-world openings.
+For timed courses, choose **Race**, pick Hollywood, Greely Bowl or Snow Rodeo
+and select **Drop in**. Each missed gate adds three seconds. Best adjusted
+times stay in this browser.
+
+Carve with the left and right arrows, tuck with up, brake with down and jump
+with Space. WASD and touch buttons work too. Press P to pause or resume.
+Sound is opt-in.
+
+Both modes use the map's renderer, elevation grid and winter imagery. Free ski
+samples the slope underfoot and builds nearby glades from the winter image.
+Races follow mapped centrelines. The snow and trees are simulated, elevations
+are smoothed, and game availability is independent of real-world openings.
 The game modules load only on request. The map stops drawing during a run,
 and the game stops when paused, hidden or finished.
 

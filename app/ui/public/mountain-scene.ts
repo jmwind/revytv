@@ -43,12 +43,12 @@ const skyLight = `
   vec3 airLight(vec3 dir) {
     float south = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
     vec3 horizon = mix(vec3(.89,.91,.93), vec3(1.,.95,.87), south);
-    vec3 sky = mix(vec3(.48,.61,.72), vec3(.69,.75,.79), south);
-    return mix(horizon, sky, smoothstep(-.035, .235, dir.y));
+    vec3 sky = mix(vec3(.22,.44,.66), vec3(.40,.60,.77), south);
+    return mix(horizon, sky, smoothstep(-.065, .43, dir.y));
   }
 `
 
-function createSky() {
+export function createSky() {
   let sky = new THREE.Mesh(new THREE.SphereGeometry(45, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -57,6 +57,7 @@ function createSky() {
       void main() {
         vDirection = position;
         gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+        gl_Position.z = gl_Position.w;
       }
     `,
     fragmentShader: `
@@ -76,9 +77,11 @@ function createSky() {
       void main() {
         vec3 dir = normalize(vDirection);
         vec3 col = airLight(dir);
+        float sun = max(0., dot(dir, normalize(vec3(-.76,.24,.61))));
+        col += vec3(.24,.17,.09)*pow(sun, 16.) + vec3(.76,.62,.36)*pow(sun, 540.);
         // Thin, stationary high cloud. Keep the horizon clear where it meets fog.
         if (dir.y > .005) {
-          vec2 p = dir.xz / (dir.y + .045) * vec2(.84, 1.72);
+          vec2 p = dir.xz / (dir.y + .045) * vec2(1.3, 3.8);
           float cloud = 0.;
           float weight = .5;
           for (int i=0; i<5; i++) {
@@ -86,15 +89,64 @@ function createSky() {
             p = mat2(1.85, .72, -.72, 1.85) * p;
             weight *= .5;
           }
-          col = mix(col, vec3(1.,.977,.94), smoothstep(.39,.78,cloud)*smoothstep(.005,.135,dir.y)*.52);
+          col = mix(col, vec3(1.,.977,.94), smoothstep(.35,.72,cloud)*smoothstep(.005,.12,dir.y)*.78);
         }
         gl_FragColor = vec4(col, 1.);
       }
     `,
   }))
   // Draw last so opaque mountain pixels skip the sky fragment shader.
+  sky.frustumCulled = false
   sky.renderOrder = 1
   return sky
+}
+
+// Break up the flat satellite canopy on the close gondola pass. Sample
+// the winter image and trail mask on the GPU, with one draw for the grove.
+function canopy(data: Awaited<ReturnType<typeof loadMountain>>, local: THREE.Texture, overlay: { value: THREE.Texture }) {
+  let geometry = new THREE.PlaneGeometry(1, 1)
+  let material = new THREE.ShaderMaterial({
+    uniforms: { photo: {value:local}, routes: overlay },
+    vertexShader: `
+      varying vec2 leaf;
+      varying float shade;
+      uniform sampler2D photo, routes;
+      void main() {
+        vec3 p = instanceMatrix[3].xyz;
+        vec2 tile = p.xz / vec2(${WIDTH},${DEPTH}) + .5;
+        float size = instanceMatrix[0][0];
+        float d = length(cameraPosition-p);
+        float forest = 1.-smoothstep(.36,.59,texture2D(photo,tile).g);
+        size *= forest * (1.-smoothstep(.55,1.55,d)) * (1.-texture2D(routes,vec2(tile.x,1.-tile.y)).a);
+        p.y += (uv.y-.08)*size;
+        p.xz += vec2(viewMatrix[0][0],viewMatrix[2][0])*position.x*size*.52;
+        leaf = uv;
+        shade = fract(instanceMatrix[0][0]*8.e2);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 leaf;
+      varying float shade;
+      void main() {
+        float x = abs(leaf.x-.5)*2.;
+        float tuft = fract(sin(dot(floor(leaf*vec2(19.,42.)),vec2(32.7,111.2))+shade)*517.87);
+        float row = fract(leaf.y*(7.+shade*5.)+x*1.3+tuft*.26+shade);
+        if (x > (.55+.24*tuft+.32*row)*(1.-leaf.y*.91) || leaf.y < .075) discard;
+        vec3 pine=mix(vec3(.066,.12,.145),vec3(.19,.28,.31),shade);
+        vec3 snow=mix(vec3(.46,.56,.67),vec3(.9,.95,1.),shade);
+        gl_FragColor=vec4(mix(pine,snow,smoothstep(.33,.82,row)*(.24+leaf.y*.44)*(.47+tuft*.53)),1.);
+      }`,
+  })
+  let grove = new THREE.InstancedMesh(geometry,material,data.lite ? 7100 : 23500)
+  let seed = 106
+  let random = () => (seed = seed*16807 % 2147483647)/2147483647
+  let m = new THREE.Matrix4()
+  for (let i=0;i<grove.count;i++) {
+    let x=-2.22+random()*2.65, z=-.36+random()*2.39
+    let h=.014+random()*.021
+    grove.setMatrixAt(i,m.makeScale(h,h,h).setPosition(x,data.grid.surfaceHeight(x,z),z))
+  }
+  return grove
 }
 
 export function createMountain(
@@ -147,8 +199,12 @@ export function createMountain(
         float edge = max(abs(p.x),abs(p.y));
         vec2 tile = vec2(p.x, -p.y);
         vec3 c = texture2D(uValley, tile / 5.0 + 0.5).rgb;
+        // Cool the shaded forest and keep warm light on exposed snow.
+        c = c * vec3(1.07,1.06,1.04) - vec3(.046,.031,.008);
         if (edge < 0.5) {
           vec3 surface = texture2D(uLocal, tile + 0.5).rgb;
+          surface += (surface - vec3(.49,.42,.32)) * .11;
+          surface.b += .028 * (1. - surface.g);
           c = mix(surface, c, smoothstep(0.458, 0.5, edge));
           c *= 1. - vec3(.32, .27, .21) * texture2D(uLiftShadow, vShadow).a;
           if (uBakedSlope) {
@@ -172,7 +228,7 @@ export function createMountain(
         float haze = 1.0 - exp(-0.012*d - behind*(0.08 + 0.105*exp(-vPoint.y)));
         float horizon = smoothstep(1.95, 2.49, edge);
         vec3 sky = airLight(normalize(vPoint-cameraPosition));
-        vec3 air = mix(vec3(.61,.70,.79),sky,smoothstep(.32,1.,haze));
+        vec3 air = mix(vec3(.55,.67,.80),sky,smoothstep(.32,1.,haze));
         gl_FragColor = vec4(mix(mix(c, air, haze),sky,horizon),1.);
       }
     `,
@@ -180,7 +236,12 @@ export function createMountain(
   let mountain = new THREE.Mesh(terrainGeometry(data.grid.resort, data.grid.resortCells, false), material)
   let region = new THREE.Mesh(terrainGeometry(data.grid.region, data.grid.regionCells, true), material)
   let sky = createSky()
+  let grove = canopy(data, local, uniforms.uOverlay)
+  mountain.add(grove)
   function dispose() {
+    grove.dispose()
+    grove.geometry.dispose()
+    grove.material.dispose()
     sky.geometry.dispose()
     sky.material.dispose()
     mountain.geometry.dispose()
@@ -191,7 +252,7 @@ export function createMountain(
     if ('close' in data.valley) data.valley.close()
     material.dispose()
   }
-  return { mountain, region, sky, uniforms, dispose }
+  return { mountain, region, sky, grove, uniforms, dispose }
 }
 
 // The tour uses the same orbit and focus as manual navigation, so dragging

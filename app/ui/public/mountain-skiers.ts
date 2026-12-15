@@ -16,18 +16,28 @@ function skierModel(lite: boolean) {
   let jacket = 0xffffff
   for (let side of [-1, 1]) {
     let x = side * 0.14
+    if (lite) {
+      // Thin blades are only seen from above. Spend the saved faces on sleeves.
+      add(new THREE.PlaneGeometry(.11, 1.18).rotateX(-Math.PI / 2), dark, new Vector3(x, .02, .05))
+      add(new THREE.CylinderGeometry(.091,.068,.36,3,1,true).rotateZ(side*.62).rotateX(-.5),
+        jacket, new Vector3(side*.278,.62,.06))
+      continue
+    }
     box(dark, 0.095, 0.055, 1.18, new Vector3(x, 0, 0.05))
-    if (lite) continue
     add(new THREE.BoxGeometry(0.095, 0.05, 0.16).rotateX(-0.48), dark, new Vector3(x, 0.04, 0.7))
-    add(new THREE.BoxGeometry(0.15, 0.31, 0.17).rotateX(0.42), dark, new Vector3(x, 0.16, 0.04))
-    add(new THREE.BoxGeometry(0.18, 0.35, 0.18).rotateX(-0.85), dark, new Vector3(x, 0.4, -0.025))
-    add(new THREE.BoxGeometry(0.14, 0.36, 0.15).rotateZ(side * 0.6).rotateX(-0.5),
+    add(new THREE.CylinderGeometry(.086, .074, .34, 5).rotateX(0.42), dark, new Vector3(x, 0.16, 0.04))
+    add(new THREE.CylinderGeometry(.112, .09, .36, 5).rotateX(-0.85), dark, new Vector3(x, 0.4, -0.025))
+    add(new THREE.CylinderGeometry(.089, .065, .36, 5).rotateZ(side * 0.6).rotateX(-0.5),
       jacket, new Vector3(side * 0.28, 0.62, 0.06))
     add(new THREE.BoxGeometry(0.025, 0.025, 0.87).rotateX(-0.57), dark, new Vector3(side * 0.38, 0.27, -0.2))
   }
   if (lite) box(dark, 0.36, 0.52, 0.22, new Vector3(0, 0.26, 0))
-  add(new THREE.BoxGeometry(lite ? 0.59 : 0.46, 0.47, 0.32).rotateX(0.38), jacket, new Vector3(0, 0.67, -0.025))
+  add(new THREE.CylinderGeometry(lite ? .3 : .255, .206, .47, lite ? 4 : 7).scale(1,1,.72).rotateX(.41), jacket, new Vector3(0, 0.67, -0.025))
   add(new THREE.SphereGeometry(0.157, lite ? 4 : 6, lite ? 3 : 4), dark, new Vector3(0, 0.97, 0.11))
+  if (!lite) {
+    box(0xeeb343, .249, .073, .07, new Vector3(0, .99, .216))
+    add(new THREE.BoxGeometry(.28, .32, .13).rotateX(.38), dark, new Vector3(0, .754, -.147))
+  }
   return build()
 }
 

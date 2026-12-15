@@ -1,0 +1,208 @@
+import * as T from './terrain-three.ts'
+import type { Course, Controls, Grid, Rider } from './ski-course.ts'
+import { createRider } from './ski-rider.ts'
+import { forest, markers, treeAtlas } from './ski-forest.ts'
+import { mountains, randomSequence, snowfield } from './ski-snow.ts'
+
+const { Vector3 } = T
+
+function release(group: T.Group | T.Scene) {
+  let geometries = new Set<T.BufferGeometry>()
+  let materials = new Set<T.MeshPhongMaterial | T.ShaderMaterial>()
+  group.traverse((obj) => {
+    if (obj instanceof T.Mesh) {
+      geometries.add(obj.geometry)
+      materials.add(obj.material)
+      if (obj instanceof T.InstancedMesh) obj.dispose()
+    }
+  })
+  for (let g of geometries) g.dispose()
+  for (let m of materials) m.dispose()
+}
+
+function powder(count: number) {
+  let material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 v;
+      varying float fade;
+      void main(){
+        vec4 eye = viewMatrix * vec4(instanceMatrix[3].xyz,1.);
+        eye.xy += position.xy*instanceMatrix[0][0];
+        fade=instanceMatrix[1][1];
+        v=uv-.5;
+        gl_Position=projectionMatrix*eye;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 v;
+      varying float fade;
+      void main(){
+        gl_FragColor=vec4(.95,.98,1.,(1.-smoothstep(.04,.5,length(v)))*fade);
+      }
+    `,
+  })
+  let mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), material, count)
+  mesh.frustumCulled = false
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  let particles = Array.from({ length: count }, () => ({ age: 1, pos: new Vector3(), vel: new Vector3(), size: 0 }))
+  let m = new T.Matrix4(),
+    random = randomSequence(),
+    index = 0,
+    carry = 0
+  function update(dt: number, p: Rider, right: T.Vector3, input: Controls, base: T.Vector3) {
+    let force = Math.abs(p.edge) + p.impact + (input.brake ? 1 : 0)
+    if (!p.air) carry += dt * count * (0.15 + force * 1.5) * Math.min(1, p.speed / 9)
+    while (carry >= 1) {
+      carry--
+      let part = particles[index++ % count]!
+      let side = random() < 0.5 ? -1 : 1
+      part.pos.copy(base).addScaledVector(right, 0.2 * side)
+      part.vel.copy(right).multiplyScalar((side - p.edge) * (1 + random() * 3) * (0.3 + force))
+      part.vel.y = 1 + random() * (0.6 + force * 2.4)
+      part.age = 0
+      part.size = random() > 0.42 ? 0.08 : 0.44
+    }
+    let visible = 0
+    for (let part of particles) {
+      if (part.age >= 1) continue
+      part.age += dt * 1.8
+      part.vel.y -= dt * 9.81
+      part.pos.addScaledVector(part.vel, dt)
+      m.makeScale(part.size * (0.45 + part.age * 2), (1 - part.age) * 0.72, 1).setPosition(part.pos)
+      mesh.setMatrixAt(visible++, m)
+    }
+    mesh.count = visible
+    mesh.instanceMatrix.needsUpdate = true
+  }
+  return {
+    mesh,
+    update,
+    reset() {
+      for (let p of particles) p.age = 1
+    },
+  }
+}
+
+export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Texture, lite: boolean) {
+  let distant = mountains(grid, valley),
+    scene = new T.Scene()
+  let atlas = treeAtlas()
+  let skier = createRider()
+  let snow = powder(lite ? 95 : 215)
+  let camera = new T.PerspectiveCamera(56, 1, 0.18, 1200)
+  let far = new T.PerspectiveCamera(56, 1, 2, 48000)
+  let sun = new T.DirectionalLight(0xfff1d9, 2.05)
+  let ambient = new T.HemisphereLight(0xd9ecff, 0xa6bdd7, 1.85)
+  let cast = new T.OrthographicCamera(-4, 4, 4, -4, 0.1, 30)
+  let matrix = new T.Matrix4()
+  let shadow = new T.WebGLRenderTarget(lite ? 128 : 256, lite ? 128 : 256)
+  let character = new T.Group()
+  character.add(skier.root)
+  scene.add(character, sun, ambient, snow.mesh)
+  let right = new Vector3(),
+    forward = new Vector3(),
+    normal = new Vector3(),
+    target = new Vector3(),
+    back = new Vector3()
+  let pose = new T.Matrix4()
+  let priorRatio = renderer.getPixelRatio()
+  let cleanRun: (() => void) | undefined
+  let tracks: (p: Rider) => void
+  let flags: ReturnType<typeof markers>
+  let course: Course
+  function select(next: Course) {
+    cleanRun?.()
+    course = next
+    let { trees, shade } = forest(course, atlas)
+    let { field, noise, carve } = snowfield(course, shade, shadow.texture, matrix)
+    let group = new T.Group()
+    tracks = carve
+    flags = markers(course)
+    group.add(field, trees, flags.mesh)
+    scene.add(group)
+    cleanRun = () => {
+      scene.remove(group)
+      release(group)
+      noise.dispose()
+      shade.dispose()
+    }
+    snow.reset()
+  }
+  function resize() {
+    let { clientWidth: w, clientHeight: h } = renderer.domElement
+    if (!w || !h) return
+    camera.aspect = w / h
+    renderer.setDrawingBufferSize(w, h, Math.min(priorRatio, Math.sqrt((lite ? 850000 : 2400000) / (w * h))))
+  }
+  let follow = 0
+  function draw(p: Rider, input: Controls, dt: number, preview: boolean) {
+    tracks(p)
+    flags.advance(p.next)
+    let base = course.point(p.s, p.x, character.position)
+    course
+      .point(p.s + 2, p.x, forward)
+      .sub(course.point(p.s - 2, p.x, back))
+      .normalize()
+    course
+      .point(p.s, p.x + 1, right)
+      .sub(base)
+      .normalize()
+    normal.crossVectors(right, forward).normalize()
+    right.crossVectors(forward, normal).normalize()
+    pose.makeBasis(right, normal, back.copy(forward).negate())
+    character.quaternion.setFromRotationMatrix(pose)
+    skier.root.rotation.set(-Math.min(0.31, p.air * 0.17), -p.heading, 0, 'YXZ')
+    skier.pose(p)
+    snow.update(dt, p, right, input, base)
+    base.y += p.air + 0.024
+    // Keep the horizon stable and let the camera follow the turn after the skis.
+    if (!p.s) follow = 0
+    follow += (p.heading * 0.56 - follow) * (1 - Math.exp(-dt * 4))
+    let portrait = camera.aspect < 0.9
+    let side = preview ? -0.95 : -follow * 3.5
+    let distance = (preview && !portrait ? 3.95 : 5.08) + Math.min(1, p.speed * 0.037)
+    camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
+    camera.position.y += 1.93 - p.air * 0.7 + p.impact * 0.12
+    target.copy(base).addScaledVector(forward, 1.4)
+    target.y += (preview && portrait ? 0.68 : 1.48) - p.air * 0.18
+    if (preview && !portrait) target.addScaledVector(right, -0.72)
+    camera.lookAt(target)
+    camera.rotateZ(-p.edge * 0.035)
+    camera.fov = (portrait ? 69 : 55) + p.speed * 0.29
+    camera.updateProjectionMatrix()
+    far.position.copy(camera.position)
+    far.quaternion.copy(camera.quaternion)
+    far.fov = camera.fov
+    far.aspect = camera.aspect
+    far.updateProjectionMatrix()
+    // Shadow map of the posed athlete. Only the character needs this pass.
+    sun.position.copy(right).multiplyScalar(7).addScaledVector(forward, -3)
+    sun.position.y = 6
+    cast.position.copy(base).add(sun.position)
+    cast.lookAt(base)
+    cast.updateMatrixWorld()
+    matrix.multiplyMatrices(cast.projectionMatrix, cast.matrixWorldInverse)
+    renderer.setRenderTarget(shadow)
+    renderer.render(character, cast)
+    renderer.setRenderTarget(null)
+    renderer.render(distant, far)
+    renderer.autoClear = false
+    renderer.clearDepth()
+    try {
+      renderer.render(scene, camera)
+    } finally {
+      renderer.autoClear = true
+    }
+  }
+  function dispose() {
+    cleanRun?.()
+    release(scene)
+    release(distant)
+    shadow.dispose()
+    atlas.dispose()
+    renderer.setPixelRatio(priorRatio)
+  }
+  return { select, draw, resize, dispose }
+}

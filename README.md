@@ -144,6 +144,21 @@ reports separately. Vertical relief is exaggerated by 12% for presentation. The
 approximate slope overlay compensates for that exaggeration and uses bare ground
 elevations. The map is intended for orientation only.
 
+### Ski Revy
+
+Choose **Ski Revy** on the map, pick Hollywood, Greely Bowl or Snow Rodeo and
+select **Drop in**. Carve with the left and right arrows, tuck with up, brake
+with down and jump with Space. WASD and touch buttons work too. Press P to
+pause or resume. Each missed gate adds three seconds. Best adjusted times stay
+in this browser. Sound is opt-in.
+
+The game reuses the map renderer, elevation grid, valley image and mapped
+centrelines. It follows each course downhill while you steer across its width.
+The real elevation profile is smoothed and the snow, trees, rollers and gates
+are simulated. Game availability is independent of real-world openings.
+The game modules load only on request. The map stops drawing during a run,
+and the game stops when paused, hidden or finished.
+
 The [terrain build notes](scripts/terrain/README.md) document the imagery, elevation
 sources and offline process. All map assets are served locally from `public/terrain`.
 

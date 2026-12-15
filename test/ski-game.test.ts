@@ -126,6 +126,29 @@ describe('Free ski', () => {
     }
   })
 
+  it('keeps skiing beyond race distances across changing terrain on both grids', () => {
+    let { lat, lon } = ZONE_COORDS['Lemming Line']!
+    let [x, z] = latLonToXZ(lat, lon)
+    for (let g of [grid, terrain(true)]) {
+      let height = snowHeight(g)
+      let { state, step, start } = freeDescent(height, { x: x * 1000, z: z * 1000 })
+      // Simulate three minutes of linked turns and repeated jumps at the physics tick rate.
+      for (let i = 0; i < 180 * 120; i++) {
+        step(1 / 120, { steer: 0.27 * Math.sin(i / 145), jump: i % 1450 === 240, brake: false, tuck: true })
+        if (i % 120 === 0) {
+          assert.equal(state.elevation, height(state.x, state.z))
+          assert.ok(state.air >= 0 && Number.isFinite(state.air))
+          assert.ok(state.speed >= 0 && state.speed <= 32)
+        }
+      }
+      assert.ok(state.s > 3000)
+      assert.ok(start - state.elevation > 1000)
+      assert.ok(state.longest > 0.5)
+      assert.equal(state.next, 0)
+      assert.ok(!state.finished)
+    }
+  })
+
   it('can traverse outside any course and turn through a full circle', () => {
     let { step, state } = freeDescent((x, z) => z * 0.32, { x: 0, z: 0 })
     for (let i = 0; i < 3900; i++) step(1 / 120, { ...neutral, steer: i < 100 ? 1 : 0 })

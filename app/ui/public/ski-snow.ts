@@ -138,6 +138,7 @@ export function snowSurface(
   let field = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
+      transparent: !length,
       uniforms: {
         shadeBounds: { value: patch },
         track: { value: track },
@@ -206,10 +207,54 @@ export function snowSurface(
           }
         }
         snow*=1.-penumbra*vec3(.42,.31,.185);
-        gl_FragColor=vec4(mix(snow,vec3(.66,.765,.88),smoothstep(28.,560.,d)),1.);
+        gl_FragColor=vec4(mix(snow,vec3(.66,.765,.88),smoothstep(28.,560.,d)),
+          ${length ? '1.' : '1.-smoothstep(195.,680.,d)'});
       }
     `,
     }),
   )
+  field.renderOrder = -1
   return { field, noise, cuts, patch, track }
+}
+
+// Wrap a cloud of flakes around the chase camera. Their positions stay
+// anchored in the world as the skier turns and moves through a gust.
+export function snowfall(lite: boolean) {
+  let count = lite ? 1600 : 3400
+  let clock = { value: 0 }
+  let mesh = new T.InstancedMesh(
+    new T.PlaneGeometry(1, 1),
+    new T.ShaderMaterial({
+      uniforms: { clock },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+      varying vec2 v;
+      varying float opacity;
+      uniform float clock;
+      void main(){
+        vec3 seed=instanceMatrix[3].xyz;
+        float k=instanceMatrix[0][0];
+        vec3 drift=vec3(clock*1.5+1.8*sin(clock*1.3+seed.x*.09),-clock*(1.2+k),.45*clock);
+        vec3 p=mod(seed+drift-cameraPosition+14.,28.)-14.;
+        vec4 eye=viewMatrix*vec4(cameraPosition+p,1.);
+        eye.xy+=position.xy*vec2(.039,.061)*(1.+k);
+        opacity=smoothstep(.7,3.,-eye.z)*(1.-smoothstep(8.,14.,length(p)));
+        v=uv-.5;
+        gl_Position=projectionMatrix*eye;
+      }`,
+      fragmentShader: `
+      varying vec2 v;
+      varying float opacity;
+      void main(){gl_FragColor=vec4(.96,.99,1.,opacity*(1.-smoothstep(.1,.5,length(v))));}`,
+    }),
+    count,
+  )
+  let random = randomSequence(),
+    m = new T.Matrix4()
+  for (let i = 0; i < count; i++) {
+    mesh.setMatrixAt(i, m.makeScale(random(), 1, 1).setPosition(random() * 28, random() * 28, random() * 28))
+  }
+  mesh.frustumCulled = false
+  return { mesh, clock }
 }

@@ -367,6 +367,11 @@ const style = css({
     borderRadius: '10px', padding: '10px 12px', boxShadow: '0 3px 16px rgb(0 22 46 / .23)',
     fontSize: '15px', lineHeight: 1.3,
   },
+  '& .drop-info label': {
+    display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '8px', cursor: 'pointer',
+    color: 'var(--route)', fontSize: '14px', fontWeight: 600,
+  },
+  '& .drop-info input': { accentColor: 'var(--route)', width: '17px', height: '17px' },
   '& .drop-info small': { display: 'block', color: 'var(--ink-2)', fontSize: '12px', marginTop: '3px' },
   '& .drop-info button': {
     cursor: 'pointer', background: 'var(--panel-2)', color: 'var(--ink)',
@@ -599,6 +604,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let fly: (() => void) | null = null
   let game: (() => RemixNode) | undefined
   let launch: ((drop?: Drop) => void) | undefined
+  let deepSnow = false
   let picking = false
   let missed = false
   let pickMode: ((active: boolean) => void) | undefined
@@ -920,7 +926,23 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           setFullscreenState(false)
         }
       }
+      // On a slow connection, the extra ESM discovery round trips cost more
+      // than the bytes. Start independent branches together on game intent.
+      function loadGame(free: boolean) {
+        return Promise.all([
+          import('./ski-game.tsx'),
+          free ? import('./ski-wild.ts') : undefined,
+          import('./ski-scene.ts'),
+          import('./ski-course.ts'),
+          import('./ski-snow.ts'),
+          import('./ski-forest.ts'),
+          free ? import('./ski-free.ts') : undefined,
+        ])
+      }
       pickMode = (active) => {
+        // The browser shares in-flight imports with launch. Only launch
+        // owns error UI and creates game objects after a drop is chosen.
+        if (active) void loadGame(true).catch(() => {})
         let fromTour = flying
         takeControl()
         gameError = false
@@ -945,12 +967,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         gameError = false
         handle.update()
         try {
-          let [{ SkiGame }, wild] = await Promise.all([
-            import('./ski-game.tsx'), drop ? import('./ski-wild.ts') : undefined,
-          ])
+          let [{ SkiGame }, wild] = await loadGame(!!drop)
           if (handle.signal.aborted) return
           if (drop && !picking) return
-          let free = drop && wild ? wild.freeMountain(grid, data.local, drop, lite) : undefined
+          let free = drop && wild ? wild.freeMountain(grid, data.local, drop, lite, deepSnow) : undefined
           picking = false
           takeControl()
           document.body.style.overflow = 'hidden'
@@ -966,7 +986,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             })
           }
           game = () => <SkiGame renderer={renderer} grid={grid} valley={terrain.uniforms.uValley.value}
-            selected={selected} lite={lite} leave={leave} free={free} />
+            selected={selected} lite={lite} leave={leave} free={free} deepSnow={deepSnow} />
         } catch {
           gameError = true
         } finally {
@@ -1574,7 +1594,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             <div class="drop-info">
               <div role="status">
                 <b>{preparing ? 'Loading free ski…' : gameError ? 'Load failed · Tap to retry' : missed ? 'Pick a spot on Mount Mackenzie' : 'Tap the mountain to drop in'}</b>
-                <small>Drag to orbit · Zoom to explore · Simulated terrain</small>
+                <small>Reach 560 m · Dodge trees and bears · Simulation</small>
+                <label>
+                  <input type="checkbox" checked={deepSnow} disabled={preparing}
+                    mix={on('change', e => { deepSnow = e.currentTarget.checked; handle.update() })} />
+                  Powder day
+                </label>
               </div>
               <button type="button" mix={on('click',() => pickMode?.(false))}>Cancel</button>
             </div>

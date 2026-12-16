@@ -152,13 +152,24 @@ The north-up map shows your heading in red, your track in blue, runs in
 white and lifts in gold. Tap it to switch between nearby terrain and the
 whole mountain. Choose **Pause → New drop** to start somewhere else.
 
+Dodge tree trunks and crossing bears to keep a Free ski lap alive. Earn two
+points per vertical metre, 100 per second of landed airtime and 250 per
+bear dodged. Scored jumps require 18 m between landings and a moving
+touchdown. Reach the 560 m base contour after descending at least 25 m
+for a 1,000-point bonus. **Ride up** starts a new lap from the Stoke.
+A crash gives you a retry at the same drop.
+
 For timed courses, choose **Race**, pick Hollywood, Greely Bowl or Snow Rodeo
 and select **Drop in**. Each missed gate adds three seconds. Best adjusted
 times stay in this browser.
 
-Carve with the left and right arrows, tuck with up, brake with down and jump
-with Space. WASD and touch buttons work too. Press P to pause or resume.
-Sound is opt-in.
+On a phone, drag anywhere on the left half to steer, up to tuck or down to
+brake. Tap the right half to jump while holding a turn. With a keyboard,
+use the arrows or WASD, Space to jump and P to pause or resume.
+
+**Powder day** adds windblown flakes, deeper spray and more drag in both
+modes. Powder and regular best scores and race times are stored separately
+in this browser. Sound is opt-in.
 
 Both modes use the map's renderer, elevation grid and winter imagery. Free ski
 samples the slope underfoot and builds nearby glades from the winter image.

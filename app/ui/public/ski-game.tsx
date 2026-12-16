@@ -3,13 +3,14 @@ import type { Texture, WebGLRenderer } from './terrain-three.ts'
 import { buildCourse, descent, routes, type Controls, type Grid } from './ski-course.ts'
 import { snowAudio } from './ski-audio.ts'
 import type { FreeMountain } from './ski-wild.ts'
+import { skiStick } from './ski-touch.ts'
 import { skiScene } from './ski-scene.ts'
 
 const style = css({
   position: 'absolute',
   inset: 0,
   zIndex: 10,
-  touchAction: 'none',
+  '&.skiing': { touchAction: 'none' },
   outline: 'none',
   '--gap': 'clamp(12px, 3vw, 42px)',
   '--glass': 'color-mix(in srgb, var(--panel) 94%, transparent)',
@@ -48,6 +49,8 @@ const style = css({
   },
   '& .title': { fontFamily: 'var(--font-cond)', fontSize: '19px' },
   '& .card': {
+    maxHeight: 'calc(100% - 146px)',
+    overflowY: 'auto',
     width: 'min(325px,40vw)',
     top: '50%',
     transform: 'translateY(-50%)',
@@ -75,6 +78,57 @@ const style = css({
   '& .card p': { color: 'var(--ink-2)', fontSize: '14px', lineHeight: 1.4, marginBlock: '9px' },
   '& .actions': { display: 'flex', gap: '5px', marginTop: '13px' },
   '& .actions button': { flex: 1, paddingInline: '8px' },
+  '& .card .gesture': { display: 'none' },
+  '& .score': {
+    background: 'var(--route)',
+    color: 'var(--route-ink)',
+    padding: '6px 10px',
+    font: '600 14px var(--font-mono)',
+    borderRadius: '5px',
+  },
+  '& .conditions': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '7px',
+    color: 'var(--route)',
+    fontWeight: 600,
+    cursor: 'pointer',
+    marginBlock: '7px',
+  },
+  '& .conditions input': { width: '17px', height: '17px', accentColor: 'var(--route)' },
+  '& .stick, & .touch-help': { pointerEvents: 'none', position: 'absolute' },
+  '& .stick': {
+    width: '96px',
+    height: '96px',
+    transform: 'translate(-50%,-50%)',
+    borderRadius: '50%',
+    background: 'color-mix(in srgb, var(--panel) 48%, transparent)',
+    border: '2px solid var(--panel)',
+    boxShadow: '0 3px 15px rgb(0 10 34 / .22)',
+  },
+  '& .stick i': {
+    position: 'absolute',
+    inset: '29px',
+    background: 'var(--route)',
+    borderRadius: '50%',
+    border: '2px solid var(--panel)',
+  },
+  '& .touch-help': {
+    display: 'none',
+    bottom: 'max(25px,env(safe-area-inset-bottom))',
+    left: 'var(--gap)',
+    right: 'var(--gap)',
+    alignItems: 'end',
+    justifyContent: 'space-between',
+    transition: 'opacity 200ms',
+  },
+  '& .touch-help span': {
+    background: 'var(--glass)',
+    font: '600 14px/1.45 var(--font-cond)',
+    textAlign: 'center',
+    borderRadius: '9px',
+    padding: '8px 12px',
+  },
   '& .pads': { bottom: 'max(var(--gap),env(safe-area-inset-bottom))', alignItems: 'end' },
   '& .pads div': { display: 'flex', gap: '5px' },
   '& .pads button': { fontSize: '15px', height: '52px', minWidth: '54px', padding: '7px' },
@@ -134,6 +188,11 @@ const style = css({
     background: 'var(--glass)',
     color: 'var(--ink)',
   },
+  '& .toast.alert': { background: 'var(--ink)', color: 'var(--paper)', textAlign: 'center' },
+  '@media (max-width: 500px) and (min-height: 510px)': {
+    '& .toast': { top: 'max(214px,26%)' },
+  },
+
   '& .toast:empty': { display: 'none' },
   '& .progress': {
     position: 'absolute',
@@ -142,6 +201,7 @@ const style = css({
     width: '100%',
     height: '5px',
     transformOrigin: 'left',
+    transform: 'scaleX(0)',
     background: 'var(--route)',
   },
   '& .readings': {
@@ -178,7 +238,7 @@ const style = css({
   },
   '@media (max-width: 370px)': {
     '& .chrome button, & .title': { fontSize: '13px', paddingInline: '6px', whiteSpace: 'nowrap' },
-    '& .toast': { top: 'max(175px, 23%)' },
+    '& .toast': { top: 'max(212px, 23%)' },
   },
   '@media (max-height: 550px)': {
     '& .card': {
@@ -197,6 +257,12 @@ const style = css({
     '& h2': { fontSize: '21px', marginBlock: '4px' },
     '& .actions': { marginTop: '6px' },
   },
+  '@media (pointer: coarse), (hover: none)': {
+    '& .touch-help': { display: 'flex' },
+    '& .card .gesture': { display: 'block' },
+    '& .card': { touchAction: 'pan-y', overflowY: 'auto', maxHeight: 'calc(100% - 84px)' },
+    '& .pads, & .keys': { display: 'none' },
+  },
 })
 
 interface GameProps {
@@ -205,6 +271,7 @@ interface GameProps {
   valley: Texture
   lite: boolean
   selected: string
+  deepSnow: boolean
   free?: FreeMountain
   leave: (pick?: boolean) => void
 }
@@ -222,12 +289,18 @@ const actions = new Map([
 ])
 
 export function SkiGame(handle: Handle<GameProps>) {
-  let { renderer, grid, lite, valley, leave, selected, free } = handle.props
+  let { renderer, grid, lite, valley, leave, selected, free, deepSnow } = handle.props
   let route = routes.find((r) => selected.startsWith(r.name)) ?? routes[0]!
   let course = free ? undefined : buildCourse(grid, route)
-  let run = free?.run ?? descent(course!)
+  let run = free?.run ?? descent(course!, deepSnow)
   let minimap: HTMLCanvasElement
   let wide = false
+  let score: HTMLElement, ring: HTMLElement, thumb: HTMLElement, help: HTMLElement
+  let stick = skiStick()
+  let ending = { tree: 'Tree hugger', bear: 'Bear lunch', base: 'Made it to base!', edge: 'Edge of map' }
+  function releaseStick(id?: number) {
+    if (stick.release(id) && ring) ring.hidden = true
+  }
   let areaLabel: HTMLElement
   function updateMap(force = false) {
     if (!free || !minimap || !areaLabel) return
@@ -260,10 +333,11 @@ export function SkiGame(handle: Handle<GameProps>) {
     return run.state.time + (course!.gates.length - run.state.hits) * 3
   }
   function record() {
-    let score = result(),
-      key = 'ski-revy:v1:' + route.name
+    let score = free ? free.run.result.points : result(),
+      key = (free ? 'ski-revy:points:v1' : 'ski-revy:v1:' + route.name) + (deepSnow ? ':powder' : '')
     try {
-      best = Math.min(Number(localStorage.getItem(key)) || Infinity, score)
+      let saved = Number(localStorage.getItem(key))
+      best = free ? Math.max(saved || 0, score) : Math.min(saved || Infinity, score)
       localStorage.setItem(key, String(best))
     } catch {
       best = 0
@@ -283,6 +357,7 @@ export function SkiGame(handle: Handle<GameProps>) {
     previous = 0
     keys.clear()
     touches.clear()
+    releaseStick()
     input = { steer: 0, tuck: false, brake: false, jump: false }
   }
   function pause() {
@@ -294,8 +369,14 @@ export function SkiGame(handle: Handle<GameProps>) {
   }
   function start(restart: boolean) {
     stop()
+    if (restart && free) {
+      wide = false
+      run = free.restart()
+      world?.explore(free)
+      messageUntil = 0
+    }
     if (restart && course) {
-      run = descent(course)
+      run = descent(course, deepSnow)
       world?.select(course)
       messageUntil = 0
     }
@@ -310,7 +391,7 @@ export function SkiGame(handle: Handle<GameProps>) {
     mode = 'choose'
     route = next
     course = buildCourse(grid, route)
-    run = descent(course)
+    run = descent(course, deepSnow)
     world?.select(course)
     world?.draw(run.state, input, 0, true)
     messageUntil = 0
@@ -320,9 +401,9 @@ export function SkiGame(handle: Handle<GameProps>) {
     if (mode !== 'playing') return
     let dt = previous ? Math.min(0.08, (now - previous) / 1000) : 0
     previous = now
-    input.steer = Number(held('right')) - Number(held('left'))
-    input.tuck = held('tuck')
-    input.brake = held('brake')
+    input.steer = Number(held('right')) - Number(held('left')) || stick.state.steer
+    input.tuck = held('tuck') || stick.state.tuck
+    input.brake = held('brake') || stick.state.brake
     let p = run.state,
       last = p.next,
       hits = p.hits
@@ -335,7 +416,10 @@ export function SkiGame(handle: Handle<GameProps>) {
     let kmh = Math.round(p.speed * 3.6) + ''
     if (speed.textContent !== kmh) speed.textContent = kmh
     if (free) {
+      progress.style.transform = 'scaleX(' + Math.min(1, free.run.result.vertical / free.run.target) + ')'
       updateMap()
+      let points = free.run.result.points + ' pts'
+      if (score.textContent !== points) score.textContent = points
       let elevation = Math.round(p.elevation + 440) + ' m elev'
       let distance = Math.round(p.s) + ' m skied'
       if (time.textContent !== elevation) time.textContent = elevation
@@ -351,13 +435,28 @@ export function SkiGame(handle: Handle<GameProps>) {
       count.textContent = p.hits + ' / ' + course.gates.length + ' gates'
       progress.style.transform = 'scaleX(' + p.s / course.length + ')'
     }
-    if (p.next !== last) {
+    if (p.time > 6 && help.style.opacity !== '0') help.style.opacity = '0'
+    if (free) {
+      let { bear, result } = free.run
+      let warning = bear.active && bear.age < 3.5
+      let message = warning
+        ? bear.dx * Math.cos(p.heading) + bear.dz * Math.sin(p.heading) > 0
+          ? 'Bear crossing →'
+          : '← Bear crossing'
+        : p.time < result.until
+          ? result.notice
+          : p.air > 0
+            ? p.airTime.toFixed(1) + ' s air'
+            : ''
+      if (toast.textContent !== message) toast.textContent = message
+      toast.classList.toggle('alert', warning)
+    } else if (p.next !== last) {
       toast.textContent = p.hits > hits ? 'Gate clear' : 'Missed gate'
       messageUntil = p.time + 0.85
     } else if (p.time > messageUntil) toast.textContent = p.air > 0 ? p.airTime.toFixed(1) + ' s air' : ''
     if (p.finished) {
       stop()
-      if (!free) record()
+      record()
       void sound?.pause()
       mode = 'finish'
       handle.update()
@@ -367,6 +466,7 @@ export function SkiGame(handle: Handle<GameProps>) {
   handle.queueTask(() => {
     if (handle.signal.aborted) return
     world = skiScene(renderer, grid, valley, lite)
+    world.weather(deepSnow)
     if (free) world.explore(free)
     else world.select(course!)
     host.focus({ preventScroll: true })
@@ -379,6 +479,41 @@ export function SkiGame(handle: Handle<GameProps>) {
     let observer = new ResizeObserver(resize)
     observer.observe(host)
     let { signal } = handle
+    // Keep native map, audio and pause buttons independent of both thumbs.
+    host.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (mode !== 'playing' || e.button !== 0 || (e.target as Element).closest('button')) return
+        e.preventDefault()
+        let bounds = host.getBoundingClientRect()
+        let x = e.clientX - bounds.left,
+          y = e.clientY - bounds.top
+        if (x >= bounds.width / 2) {
+          input.jump = true
+          return
+        }
+        if (!stick.press(e.pointerId, e.clientX, e.clientY)) return
+        host.setPointerCapture(e.pointerId)
+        ring.style.left = x + 'px'
+        ring.style.top = y + 'px'
+        thumb.style.transform = 'none'
+        ring.hidden = false
+        help.style.opacity = '0'
+      },
+      { signal },
+    )
+    host.addEventListener(
+      'pointermove',
+      (e) => {
+        if (mode !== 'playing' || !stick.move(e.pointerId, e.clientX, e.clientY)) return
+        thumb.style.transform = 'translate(' + stick.state.x + 'px,' + stick.state.y + 'px)'
+      },
+      { signal },
+    )
+    for (let event of ['pointercancel', 'lostpointercapture', 'pointerup'] as const) {
+      host.addEventListener(event, (e) => releaseStick(e.pointerId), { signal })
+    }
+    window.addEventListener('resize', () => releaseStick(), { signal })
     window.addEventListener('blur', pause, { signal })
     document.addEventListener(
       'visibilitychange',
@@ -409,8 +544,7 @@ export function SkiGame(handle: Handle<GameProps>) {
           return
         }
         if (e.key === 'Enter' && e.target === host && mode !== 'playing') {
-          if (free && mode === 'finish') leave(true)
-          else start(mode === 'finish')
+          start(mode === 'finish')
           return
         }
         let action = actions.get(e.code)
@@ -460,7 +594,7 @@ export function SkiGame(handle: Handle<GameProps>) {
       finished = mode === 'finish'
     return (
       <div
-        class="ski-game"
+        class={playing ? 'ski-game skiing' : 'ski-game'}
         role="dialog"
         aria-modal="true"
         aria-label="Ski Revy"
@@ -504,11 +638,12 @@ export function SkiGame(handle: Handle<GameProps>) {
         </div>
         {playing ? (
           <>
-            {!free && <div class="progress" mix={ref((n) => (progress = n))}></div>}
+            <div class="progress" mix={ref((n) => (progress = n))}></div>
             <div class="readings">
               <div class="speed">
                 <b mix={ref((n) => (speed = n))}></b> <small>km/h</small>
               </div>
+              {free && <strong class="score" mix={ref((n) => (score = n))}></strong>}
               <small mix={ref((n) => (time = n))}></small>
               <small mix={ref((n) => (count = n))}></small>
             </div>
@@ -544,6 +679,33 @@ export function SkiGame(handle: Handle<GameProps>) {
               <div class="line" mix={ref((n) => (guide = n))}></div>
             )}
             <div class="toast" mix={ref((n) => (toast = n))}></div>
+            <div
+              class="touch-help"
+              aria-hidden="true"
+              mix={ref((n) => {
+                help = n
+              })}
+            >
+              <span>
+                ↑ Tuck
+                <br />← Drag to turn →<br />↓ Brake
+              </span>
+              <span>Tap to jump</span>
+            </div>
+            <div
+              hidden
+              class="stick"
+              aria-hidden="true"
+              mix={ref((n) => {
+                ring = n
+              })}
+            >
+              <i
+                mix={ref((n) => {
+                  thumb = n
+                })}
+              />
+            </div>
             <div class="pads">
               <div>
                 {pad('left', '←')}
@@ -560,17 +722,46 @@ export function SkiGame(handle: Handle<GameProps>) {
           <div class="card">
             <div class="eyebrow">Mt. Mackenzie · BC</div>
             <h2>
-              {choosing ? 'Pick your line' : finished ? (free ? 'Edge of map' : 'Run complete') : 'Paused'}
+              {choosing
+                ? 'Pick your line'
+                : finished
+                  ? free
+                    ? ending[free.run.result.ending!]
+                    : 'Run complete'
+                  : 'Paused'}
             </h2>
             {free ? (
               <>
                 <p>
-                  {Math.round(p.s)} m skied · {Math.round(free.run.start - p.elevation)} m descent
+                  <strong>
+                    {free.run.result.points} pts{finished && best > 0 ? ' · Best ' + best : ''}
+                  </strong>
+                </p>
+                <p>
+                  {Math.round(p.s)} m skied · {free.run.result.vertical} m vertical
                 </p>
                 <p>
                   {Math.round(p.maxSpeed * 3.6)} km/h top speed · {p.longest.toFixed(1)} s best air
                 </p>
-                <p>Tap the map to zoom. Runs are white, lifts are gold and your track is blue.</p>
+                <p>
+                  {free.run.result.jumps} jumps landed · {free.run.result.dodges} bears dodged
+                </p>
+                {finished ? (
+                  <p>
+                    {free.run.result.ending === 'base'
+                      ? 'Base bonus +1,000 pts. Ride up to the Stoke for another lap.'
+                      : free.run.result.ending === 'tree'
+                        ? 'The tree won this round.'
+                        : free.run.result.ending === 'bear'
+                          ? 'Next time, jump or turn.'
+                          : 'Pick a new line inside the map.'}
+                  </p>
+                ) : (
+                  <p>
+                    2 pts per vertical metre, 100 per second of air and 250 per bear dodged. Reach 560 m for
+                    1,000 more.
+                  </p>
+                )}
               </>
             ) : choosing ? (
               <>
@@ -591,6 +782,18 @@ export function SkiGame(handle: Handle<GameProps>) {
                   {course!.length.toLocaleString('en-CA')} m course · {course!.vertical} m drop ·{' '}
                   {course!.gates.length} gates
                 </p>
+                <label class="conditions">
+                  <input
+                    type="checkbox"
+                    checked={deepSnow}
+                    mix={on('change', (e) => {
+                      deepSnow = e.currentTarget.checked
+                      world?.weather(deepSnow)
+                      choose()
+                    })}
+                  />{' '}
+                  Powder day
+                </label>
                 <p>Ski between the flags. Each miss adds 3 s. Simulated conditions.</p>
               </>
             ) : (
@@ -609,10 +812,15 @@ export function SkiGame(handle: Handle<GameProps>) {
                 </p>
               </>
             )}
+            {!finished && (
+              <p class="gesture">
+                Drag on the left to steer, up to tuck and down to brake. Tap on the right to jump.
+              </p>
+            )}
             {!finished && <p class="keys">← → Carve · ↑ Tuck · ↓ Brake · Space Jump</p>}
             <div class="actions">
               {free ? (
-                <button type="button" class={finished ? 'drop' : ''} mix={on('click', () => leave(true))}>
+                <button type="button" class="new-drop" mix={on('click', () => leave(true))}>
                   New drop
                 </button>
               ) : (
@@ -622,11 +830,17 @@ export function SkiGame(handle: Handle<GameProps>) {
                   </button>
                 )
               )}
-              {!(free && finished) && (
-                <button type="button" class="drop" mix={on('click', () => start(finished))}>
-                  {choosing ? 'Drop in' : finished ? 'Ski again' : 'Resume'}
-                </button>
-              )}
+              <button type="button" class="drop" mix={on('click', () => start(finished))}>
+                {choosing
+                  ? 'Drop in'
+                  : finished
+                    ? free
+                      ? free.run.result.ending === 'base'
+                        ? 'Ride up'
+                        : 'Retry'
+                      : 'Ski again'
+                    : 'Resume'}
+              </button>
             </div>
           </div>
         )}

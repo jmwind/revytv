@@ -118,7 +118,7 @@ function canopy(data: Awaited<ReturnType<typeof loadMountain>>, local: THREE.Tex
         float d = length(cameraPosition-p);
         float forest = 1.-smoothstep(.36,.59,texture2D(photo,tile).g);
         size *= forest * (1.-smoothstep(.55,1.55,d)) * (1.-texture2D(routes,vec2(tile.x,1.-tile.y)).a);
-        p.y += (uv.y-.08)*size;
+        p.y += (uv.y-.09)*size;
         p.xz += vec2(viewMatrix[0][0],viewMatrix[2][0])*position.x*size*.52;
         leaf = uv;
         shade = fract(instanceMatrix[0][0]*8.e2);
@@ -143,7 +143,7 @@ function canopy(data: Awaited<ReturnType<typeof loadMountain>>, local: THREE.Tex
   let m = new THREE.Matrix4()
   for (let i=0;i<grove.count;i++) {
     let x=-2.22+random()*2.65, z=-.36+random()*2.39
-    let h=.014+random()*.021
+    let h=.021+random()*.028
     grove.setMatrixAt(i,m.makeScale(h,h,h).setPosition(x,data.grid.surfaceHeight(x,z),z))
   }
   return grove
@@ -203,6 +203,17 @@ export function createMountain(
         c = c * vec3(1.07,1.06,1.04) - vec3(.046,.031,.008);
         if (edge < 0.5) {
           vec3 surface = texture2D(uLocal, tile + 0.5).rgb;
+          // Restore a fine snow and forest texture at gondola height using
+          // smaller-scale samples of the same winter mosaic.
+          if (uFocus<2.1) {
+            float closeUp=1.-smoothstep(.35,2.1,distance(vPoint,cameraPosition));
+            float detail=texture2D(uLocal,fract(tile*11.7+.38)).g-.52;
+            float fine=texture2D(uLocal,fract(tile*47.9+.17)).r-.5;
+            float clearing=smoothstep(.31,.76,surface.g+detail*.13+fine*.055);
+            vec3 winter=mix(vec3(.128,.23,.273),vec3(.875,.913,.961),clearing);
+            winter+=(detail*.115+fine*.081)*(1.24-.62*clearing);
+            surface=mix(surface,winter,closeUp*.82);
+          }
           surface += (surface - vec3(.49,.42,.32)) * .11;
           surface.b += .028 * (1. - surface.g);
           c = mix(surface, c, smoothstep(0.458, 0.5, edge));
@@ -221,7 +232,7 @@ export function createMountain(
           }
           vec4 line = texture2D(uOverlay, uv);
           // Soften the map strokes when a single trail fills the foreground.
-          c = mix(c, line.rgb, line.a * mix(.36, 1., smoothstep(.25, 1.25, uFocus)));
+          c = mix(c, line.rgb, line.a * mix(.26, 1., smoothstep(.48, 2.7, uFocus)));
         }
         float d = distance(cameraPosition, vPoint);
         float behind = max(d - uFocus - 1.4, 0.0);

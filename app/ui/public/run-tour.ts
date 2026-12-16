@@ -30,11 +30,11 @@ export function mountainTour(lifts: Pick<ReturnType<typeof createLifts>, 'follow
       // Ease out in log distance so the pullback feels smooth at cabin
       // and mountain scale. Match orbital velocity at the end of the intro.
       let progress = THREE.MathUtils.smoothstep(elapsed, 0.8, INTRO)
-      let start = 0.58
+      let start = 0.86
       let dist = start * (distance / start) ** progress
       return {
         az: -Math.PI / 2 + Math.PI * INTRO / LAP * (1 - (elapsed / INTRO) ** 2),
-        el: THREE.MathUtils.lerp(-0.09, elevation, progress),
+        el: THREE.MathUtils.lerp(-0.024, elevation, progress),
         dist,
         target: cabin(motion).lerp(target, (dist - start) / (distance - start)),
       }

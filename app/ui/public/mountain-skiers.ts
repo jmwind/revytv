@@ -11,32 +11,35 @@ const count = 120
 
 // Forward is +Z. The white jacket takes the individual instance colour.
 function skierModel(lite: boolean) {
-  let { add, box, build } = modelParts()
+  let { add, build } = modelParts()
   let dark = 0x242c3b
   let jacket = 0xffffff
   for (let side of [-1, 1]) {
-    let x = side * 0.14
-    if (lite) {
-      // Thin blades are only seen from above. Spend the saved faces on sleeves.
-      add(new THREE.PlaneGeometry(.11, 1.18).rotateX(-Math.PI / 2), dark, new Vector3(x, .02, .05))
-      add(new THREE.CylinderGeometry(.091,.068,.36,3,1,true).rotateZ(side*.62).rotateX(-.5),
-        jacket, new Vector3(side*.278,.62,.06))
-      continue
+    // Split each leg at the knee even in the phone mesh. Stagger the
+    // boots and bring the hands forward as the hips settle behind the feet.
+    let x = side * 0.105, z = side * 0.044
+    let sides = lite ? 3 : 7
+    let tube = (r: number, end: number, length: number) =>
+      new THREE.CylinderGeometry(r, end, length, sides, 1, true)
+    add(new THREE.PlaneGeometry(.083, 1.34).rotateX(-Math.PI / 2), dark, new Vector3(x, .008, z))
+    add(tube(.069,.048,.34).rotateX(.41),dark,new Vector3(x,.16,z+.06))
+    add(tube(.081,.071,.34).rotateX(-.78),dark,new Vector3(side*.082,.43,z*.5+.014))
+    add(tube(.063,.053,.28).rotateZ(side*.43).rotateX(.42),
+      jacket,new Vector3(side*.21,.704,.034))
+    if (!lite) {
+      add(tube(.052,.041,.22).rotateX(-1.05),jacket,new Vector3(side*.27,.537,.084))
+      add(new THREE.SphereGeometry(.049,6,4),dark,new Vector3(side*.274,.495,.18))
+      add(tube(.008,.006,.92).rotateZ(side*.16).rotateX(.99),dark,new Vector3(side*.333,.28,-.15))
+      add(new THREE.PlaneGeometry(.084,.127).rotateX(-1.94),dark,new Vector3(x,.03,z+.715))
     }
-    box(dark, 0.095, 0.055, 1.18, new Vector3(x, 0, 0.05))
-    add(new THREE.BoxGeometry(0.095, 0.05, 0.16).rotateX(-0.48), dark, new Vector3(x, 0.04, 0.7))
-    add(new THREE.CylinderGeometry(.086, .074, .34, 5).rotateX(0.42), dark, new Vector3(x, 0.16, 0.04))
-    add(new THREE.CylinderGeometry(.112, .09, .36, 5).rotateX(-0.85), dark, new Vector3(x, 0.4, -0.025))
-    add(new THREE.CylinderGeometry(.089, .065, .36, 5).rotateZ(side * 0.6).rotateX(-0.5),
-      jacket, new Vector3(side * 0.28, 0.62, 0.06))
-    add(new THREE.BoxGeometry(0.025, 0.025, 0.87).rotateX(-0.57), dark, new Vector3(side * 0.38, 0.27, -0.2))
   }
-  if (lite) box(dark, 0.36, 0.52, 0.22, new Vector3(0, 0.26, 0))
-  add(new THREE.CylinderGeometry(lite ? .3 : .255, .206, .47, lite ? 4 : 7).scale(1,1,.72).rotateX(.41), jacket, new Vector3(0, 0.67, -0.025))
-  add(new THREE.SphereGeometry(0.157, lite ? 4 : 6, lite ? 3 : 4), dark, new Vector3(0, 0.97, 0.11))
+  add(new THREE.CylinderGeometry(.18,.143,.405,lite?4:9,1,lite).scale(1,1,.74).rotateX(.55),
+    jacket,new Vector3(0,.717,.006))
+  add(new THREE.SphereGeometry(.11,lite?3:8,lite?3:6).scale(1,1.12,1.14),dark,new Vector3(0,.984,.176))
   if (!lite) {
-    box(0xeeb343, .249, .073, .07, new Vector3(0, .99, .216))
-    add(new THREE.BoxGeometry(.28, .32, .13).rotateX(.38), dark, new Vector3(0, .754, -.147))
+    add(new THREE.SphereGeometry(.11,8,4).scale(1,.39,.64),0xeeb343,new Vector3(0,.981,.242))
+    add(new THREE.SphereGeometry(.117,7,6).scale(1,1.42,.72).rotateX(.53),dark,new Vector3(0,.811,-.105))
+    add(new THREE.SphereGeometry(.157,8,4).scale(1,.54,.86),dark,new Vector3(0,.53,-.095))
   }
   return build()
 }

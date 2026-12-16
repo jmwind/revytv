@@ -63,9 +63,10 @@ function firs() {
 export function treeMesh(atlas: T.CanvasTexture, count: number) {
   let geometry = new T.PlaneGeometry(1, 1)
   let material = new T.ShaderMaterial({
-    uniforms: { atlas: { value: atlas } },
+    uniforms: { atlas: { value: atlas }, skier: { value: new T.Vector2() } },
     vertexShader: `
       varying vec2 vUv;
+      uniform vec2 skier;
       varying float haze, brightness;
       void main(){
         vec3 origin = instanceMatrix[3].xyz;
@@ -75,7 +76,8 @@ export function treeMesh(atlas: T.CanvasTexture, count: number) {
         vUv=vec2((uv.x+instanceMatrix[2][2])*.25,uv.y);
         float d=distance(cameraPosition,origin);
         // Clear the chase camera as it swings past a trunk.
-        if (length(cameraPosition.xz-origin.xz)<6.6) p=origin;
+        vec2 eye= cameraPosition.xz-origin.xz;
+        if (length(eye)<6.6 && dot(eye,skier-origin.xz)<0.) p=origin;
         haze=smoothstep(32.,435.,d);
         brightness=instanceMatrix[0][1];
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);

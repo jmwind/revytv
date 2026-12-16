@@ -327,7 +327,7 @@ describe('Mount Mackenzie terrain', () => {
           }
           return false
         }))
-        assert.ok(dist >= 0.55 && dist <= 0.65 && !ground.hidden(eye, target))
+        assert.ok(dist >= 0.8 && dist <= 0.95 && !ground.hidden(eye, target))
         zoomView(view, home, 1.1)
         assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
       }

@@ -7,6 +7,8 @@ import { decodeHeights, latLonToXZ, RELIEF } from '../app/ui/public/terrain-data
 import { SKI_RUNS, ZONE_COORDS } from '../app/ui/public/mackenzie-terrain.ts'
 import { buildCourse, descent, routes } from '../app/ui/public/ski-course.ts'
 import { freeDescent, snowHeight, east, south } from '../app/ui/public/ski-free.ts'
+import { challenge } from '../app/ui/public/ski-challenge.ts'
+import { skiStick } from '../app/ui/public/ski-touch.ts'
 import { markers } from '../app/ui/public/ski-forest.ts'
 import { createRider } from '../app/ui/public/ski-rider.ts'
 
@@ -170,19 +172,92 @@ describe('Free ski', () => {
     assert.ok(state.x > 0 && state.z > 0)
   })
 
-  it('deflects around a tree instead of driving straight through it', () => {
-    let trunk = { x: 0.2, z: -8 }
-    let { step, state } = freeDescent(
-      (x, z) => z * 0.25,
-      { x: 0, z: 0 },
-      (x, z) => (Math.hypot(x - trunk.x, z - trunk.z) < 1.35 ? trunk : undefined),
-    )
-    for (let i = 0; i < 220; i++) {
-      step(1 / 120, neutral)
-      assert.ok(Math.hypot(state.x - trunk.x, state.z - trunk.z) > 0.6)
+  it('ends on a trunk strike but permits a close pass', () => {
+    for (let x of [0.2, 0.8]) {
+      let run = challenge(
+        (x, z) => 500 + z * 0.25,
+        { x: 0, z: 0 },
+        () => ({ x, z: -8 }),
+      )
+      for (let i = 0; i < 220; i++) run.step(1 / 120, neutral)
+      assert.equal(run.state.finished, x < 0.53)
+      assert.equal(run.result.ending, x < 0.53 ? 'tree' : undefined)
     }
-    assert.ok(state.x < -0.5)
-    assert.ok(state.z < trunk.z)
+  })
+
+  it('gives time to carve, brake or jump past a bear and scores the crossing once', () => {
+    for (let action of ['none', 'turn', 'brake', 'jump']) {
+      let run = challenge(
+        (x, z) => 1000 + z * 0.25,
+        { x: 0, z: 0 },
+        () => undefined,
+      )
+      for (let i = 0; i < 2400; i++) {
+        let { age, active } = run.bear
+        run.step(1 / 120, {
+          steer: action === 'turn' && active && age < 0.35 ? 1 : 0,
+          brake: action === 'brake' && active,
+          jump: action === 'jump' && age > 2.4 && age < 2.42,
+          tuck: false,
+        })
+      }
+      if (action === 'none') {
+        assert.equal(run.result.ending, 'bear')
+        assert.ok(run.bear.age > 2.5)
+        assert.equal(run.result.dodges, 0)
+      } else {
+        assert.ok(!run.state.finished)
+        assert.equal(run.result.dodges, 1)
+        assert.equal(run.result.bonus, 250 + Math.round(100 * run.state.longest))
+      }
+    }
+  })
+
+  it('recognizes a thumb drag independently from a second finger', () => {
+    let pad = skiStick()
+    assert.ok(pad.press(8, 85, 139))
+    assert.ok(!pad.press(9, 230, 140))
+    assert.ok(!pad.release(9))
+    pad.move(8, 87, 135)
+    assert.equal(pad.state.steer, 0)
+    pad.move(8, 46, 100)
+    assert.ok(pad.state.steer < -0.9 && pad.state.tuck && !pad.state.brake)
+    pad.move(8, 147, 165)
+    assert.ok(Number(pad.state.steer) === 1 && !pad.state.tuck && pad.state.brake)
+    pad.release(8)
+    assert.ok(!pad.state.brake && !pad.state.tuck && !pad.state.steer)
+  })
+
+  it('awards vertical, air and a single base bonus with no points for starting at the bottom', () => {
+    let run = challenge(
+      (x, z) => 150 + z * 0.5,
+      { x: 0, z: 0 },
+      () => undefined,
+    )
+    for (let i = 0; i < 1700; i++) run.step(1 / 120, { ...neutral, jump: i === 30 })
+    assert.equal(run.result.ending, 'base')
+    assert.equal(run.result.jumps, 1)
+    assert.equal(run.result.points, run.result.vertical * 2 + 1000 + Math.round(run.state.longest * 100))
+    let flat = challenge(
+      () => 72,
+      { x: 0, z: 0 },
+      () => undefined,
+    )
+    for (let i = 0; i < 240; i++) flat.step(1 / 120, neutral)
+    assert.equal(flat.result.points, 0)
+    assert.ok(!flat.state.finished)
+  })
+
+  it('slows the rider on deep snow and preserves the race course', () => {
+    let soft = descent(course, true),
+      fast = descent(course)
+    let h = (x: number, z: number) => 400 + z * 0.33
+    let powder = freeDescent(h, { x: 0, z: 0 }, true),
+      normal = freeDescent(h, { x: 0, z: 0 })
+    for (let i = 0; i < 480; i++) for (let run of [fast, soft, normal, powder]) run.step(1 / 120, neutral)
+    assert.ok(powder.state.speed < normal.state.speed)
+    assert.ok(soft.state.speed < fast.state.speed)
+    assert.equal(soft.state.hits, fast.state.hits)
   })
 
   it('finishes only at the edge of the mapped area and stays inside', () => {

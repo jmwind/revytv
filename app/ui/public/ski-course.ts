@@ -135,7 +135,7 @@ export function riderState() {
   }
 }
 
-export function descent(course: Course) {
+export function descent(course: Course, powder = false) {
   let state = riderState()
   function step(dt: number, input: Controls) {
     if (state.finished) return
@@ -150,7 +150,7 @@ export function descent(course: Course) {
     if (grounded) {
       p.edge += (turn - p.edge) * (1 - Math.exp(-dt * 8))
       p.heading += (p.edge * 0.83 - p.heading) * (1 - Math.exp(-dt * 5))
-      let drag = lerp(0.0078, 0.0045, p.tuck)
+      let drag = lerp(0.0078, 0.0045, p.tuck) * (powder ? 1.32 : 1)
       let acceleration = (9.81 * grade) / Math.hypot(1, grade) - 0.25 - drag * p.speed ** 2
       p.speed = clamp(
         p.speed + dt * (acceleration - 1.7 * Math.abs(p.edge) - (input.brake ? 11 : 0)),

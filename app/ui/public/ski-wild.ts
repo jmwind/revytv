@@ -1,17 +1,27 @@
 import * as T from './terrain-three.ts'
 import type { Grid, Rider } from './ski-course.ts'
 import { treeMesh } from './ski-forest.ts'
-import { freeDescent, snowHeight, type Drop } from './ski-free.ts'
+import { snowHeight, type Drop } from './ski-free.ts'
+import { challenge } from './ski-challenge.ts'
+import { grizzly } from './ski-bear.ts'
+import { RESORT_LIFTS } from './mackenzie-terrain.ts'
+import { latLonToXZ } from './terrain-data.ts'
 import { overhead } from './ski-compass.ts'
 import { snowSurface } from './ski-snow.ts'
 
-export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, lite: boolean) {
+export function freeMountain(
+  grid: Grid,
+  photo: CanvasImageSource,
+  drop: Drop,
+  lite: boolean,
+  powder = false,
+) {
   let height = snowHeight(grid)
   let map = overhead(photo)
   let step = 9
   let trunks = new Map<number, Drop>()
   let key = (x: number, z: number) => x * 16384 + z
-  let run = freeDescent(height, drop, (x, z) => {
+  function treeAt(x: number, z: number) {
     let a = Math.round(x / step) * step,
       b = Math.round(z / step) * step
     for (let i = -step; i <= step; i += step)
@@ -19,7 +29,18 @@ export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, l
         let trunk = trunks.get(key(a + i, b + j))
         if (trunk && (x - trunk.x) ** 2 + (z - trunk.z) ** 2 < 1.35 ** 2) return trunk
       }
-  })
+  }
+  let run = challenge(height, drop, treeAt, powder)
+  function restart() {
+    if (run.result.ending === 'base') {
+      let stoke = RESORT_LIFTS.find((l) => l.name === 'The Stoke')!
+      let [x, z] = latLonToXZ(...stoke.points.at(-1)!)
+      drop = { x: x * 1000, z: z * 1000 }
+    }
+    map.reset()
+    run = challenge(height, drop, treeAt, powder)
+    return run
+  }
   function mount(atlas: T.CanvasTexture, shadow: T.Texture, lightView: T.Matrix4) {
     // A moving patch, finely sampled underfoot and progressively coarser
     // toward the horizon. Keep the same buffers for the entire descent.
@@ -45,6 +66,7 @@ export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, l
     let trees = treeMesh(atlas, (radius * 2 + 1) ** 2)
     trees.instanceMatrix.setUsage(T.DynamicDrawUsage)
     let tree = new T.Matrix4()
+    let bear = grizzly()
     function woods(cx: number, cz: number) {
       trunks.clear()
       let n = 0
@@ -64,7 +86,7 @@ export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, l
           }
           let x = a + (rnd() - 0.5) * step * 0.88,
             z = b + (rnd() - 0.5) * step * 0.88
-          if (rnd() > map.cover(x, z)) continue
+          if (rnd() > map.cover(x, z) || (x - drop.x) ** 2 + (z - drop.z) ** 2 < 25) continue
           let y = height(x, z)
           let h = (6 + 16 * rnd()) * (1 - T.MathUtils.smoothstep(y, 1350, 1700))
           if (h < 1.8) continue
@@ -91,6 +113,8 @@ export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, l
       trailZ = new Float32Array(17)
     let prev = -1
     function update(p: Rider) {
+      trees.material.uniforms.skier!.value.set(p.x, p.z)
+      bear.update(run.bear, height)
       if (Math.abs(p.x - lastX) > 11 || Math.abs(p.z - lastZ) > 11) {
         lastX = Math.round(p.x / 8) * 8
         lastZ = Math.round(p.z / 8) * 8
@@ -128,8 +152,18 @@ export function freeMountain(grid: Grid, photo: CanvasImageSource, drop: Drop, l
         if (k >= 0 && k <= 16) cuts[k] = x * ax + z * az
       }
     }
-    return { field, trees, shade, noise, update }
+    return { field, trees, shade, noise, update, wildlife: bear.root }
   }
-  return { height, run, mount, drawMap: map.draw }
+  return {
+    height,
+    get run() {
+      return run
+    },
+    restart,
+    mount,
+    get drawMap() {
+      return map.draw
+    },
+  }
 }
 export type FreeMountain = ReturnType<typeof freeMountain>

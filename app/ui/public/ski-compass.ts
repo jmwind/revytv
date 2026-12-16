@@ -155,5 +155,11 @@ export function overhead(photo: CanvasImageSource) {
     g.restore()
     return area
   }
-  return { cover, draw }
+  function reset() {
+    trail = new Path2D()
+    lastX = lastZ = NaN
+    prev = -1
+    area = ''
+  }
+  return { cover, draw, reset }
 }

@@ -38,7 +38,7 @@ export type Height = ReturnType<typeof snowHeight>
 
 // Map coordinates in metres. Heading is clockwise from north. No run line
 // or waypoint participates in movement, including on the flat valley floor.
-export function freeDescent(height: Height, drop: Drop, treeAt?: (x: number, z: number) => Drop | undefined) {
+export function freeDescent(height: Height, drop: Drop, powder = false) {
   let p = riderState()
   p.x = drop.x
   p.z = drop.z
@@ -61,33 +61,17 @@ export function freeDescent(height: Height, drop: Drop, treeAt?: (x: number, z: 
       // A small downhill pull when unweighted. Hold an edge to traverse,
       // or keep turning all the way through an uphill hairpin.
       p.heading +=
-        dt * (p.edge * (1.74 - p.speed * 0.026) + clamp(cross, -1, 1) * 0.48 * (1 - Math.abs(p.edge)))
+        dt *
+        (p.edge * (1.74 - p.speed * 0.026) * (powder ? 0.9 : 1) +
+          clamp(cross, -1, 1) * 0.48 * (1 - Math.abs(p.edge)))
     }
     let vx = Math.sin(p.heading),
       vz = -Math.cos(p.heading)
-    // Brush past trunks on the nearer side, scrubbing speed on contact.
-    let trunk = treeAt?.(p.x, p.z)
-    if (trunk) {
-      let x = trunk.x - p.x,
-        z = trunk.z - p.z
-      let ahead = x * vx + z * vz
-      let across = z * vx - x * vz
-      if (ahead > 0 && Math.abs(across) < 0.85) {
-        let turn = (across >= 0 ? -1 : 1) * Math.atan2(0.9 - Math.abs(across), ahead)
-        if (ahead < 1 && !p.impact) {
-          p.speed *= 0.62
-          p.impact = 1
-        }
-        p.heading += clamp(turn, -dt * 12, dt * 12)
-        vx = Math.sin(p.heading)
-        vz = -Math.cos(p.heading)
-      }
-    }
     let slope = gx * vx + gz * vz,
       scale = Math.hypot(1, slope)
     let before = p.elevation
     if (ground) {
-      let drag = (0.0078 - 0.0033 * p.tuck) * p.speed ** 2
+      let drag = (0.0078 - 0.0033 * p.tuck) * p.speed ** 2 * (powder ? 1.32 : 1)
       let accel = (9.81 * slope) / scale - drag - 0.24 - Math.abs(p.edge) * 1.25
       // Pole along slowly at walking speed to get out of a hollow.
       p.speed = clamp(

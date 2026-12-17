@@ -29,6 +29,13 @@ DESIGN.md for the visual system; `.impeccable/surfaces/` for the home page's dir
   and push the current branch to its remote without waiting for a separate request.
   Leave unrelated changes untouched and verify the push succeeded.
 
+## Visual review
+
+For every visible change, include before-and-after screenshots directly in the
+chat for review. Capture the same page and state at matching viewport sizes and
+theme, with desktop and phone comparisons for responsive changes. Label both
+versions clearly and show them side by side where practical.
+
 ## Performance
 
 Keep Truflake fast and lean on a phone in the lift line with one bar of 4G.

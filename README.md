@@ -50,10 +50,14 @@ votes for a year. Clearing cookies or changing browsers gives a visitor a new id
 The board reads all ideas and counts to search and rank them, then renders 25 per page.
 
 The private `pow` hash stores a single pending request per normalized email address,
-including the requested snow threshold and timestamp. Repeat requests leave the first
+including the minimum snowfall in cm, window in days and timestamp. The window
+starts tomorrow in Revelstoke and spans 1–7 full days. Older records without a
+window mean tomorrow only. Repeat requests leave the first
 preference intact. There is no mail job yet. Before enabling delivery, verify ownership
 of each address, support unsubscribe and send only to confirmed subscribers.
-The sample email uses illustrative numbers for the selected threshold.
+The preview uses fictional data. `preparePowAlert` builds a subject and charted HTML
+body from dated forecast records for the same window. It skips incomplete periods
+and compares today's forecast with yesterday's for the same dates when available.
 
 ## How it works
 

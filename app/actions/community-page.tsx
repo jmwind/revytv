@@ -1,6 +1,15 @@
-import { css, type Handle } from 'remix/component'
+import { css, unsafeHTML, type Handle } from 'remix/component'
 import { routes } from '../routes.ts'
 import type { Idea } from '../server/community.ts'
+import {
+  defaultRule,
+  exampleForecast,
+  maxDays,
+  maxSnow,
+  powEmail,
+  ruleLabel,
+  type PowRule,
+} from '../ui/public/pow-alert.ts'
 import { Nav } from '../ui/nav.tsx'
 import { Snowflake } from '../ui/public/icons.tsx'
 import { Document, type Shell } from './document.tsx'
@@ -271,84 +280,141 @@ export function FeedbackPage(handle: Handle<FeedbackProps>) {
 }
 
 const alerts = css({
-  '& fieldset': { border: 0, margin: 0, padding: 0, minWidth: 0 },
-  '& .choice': {
-    display: 'flex',
-    gap: '6px',
-    minHeight: '44px',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    cursor: 'pointer',
+  '& main': { marginTop: 'clamp(24px, 3vw, 44px)' },
+  '& .columns': { marginTop: '22px', gap: 'clamp(22px, 3vw, 40px)' },
+  '& .pair': { display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: '12px' },
+  '& .pair label': { minWidth: 0 },
+  '& .pair input, & select': {
+    width: '100%',
+    color: 'var(--ink)',
+    background: 'var(--paper)',
+    font: '600 20px var(--font)',
+    height: '48px',
+    padding: '0 9px',
     border: '1px solid var(--rule)',
     borderRadius: 'var(--radius-s)',
-    fontWeight: 600,
   },
-  '& .choice:has(:checked)': {
-    background: 'var(--route-soft)',
+  '& .units': { position: 'relative', display: 'block' },
+  '& .units input': { paddingRight: '38px', appearance: 'textfield' },
+  '& .units input::-webkit-inner-spin-button': { appearance: 'none' },
+  '& .units b': { position: 'absolute', right: '12px', top: '12px', color: 'var(--ink-2)', fontWeight: 600 },
+  '& .rule': { borderLeft: '3px solid var(--route)', padding: '10px 14px', background: 'var(--route-soft)' },
+  '& .rule strong': {
+    display: 'block',
     color: 'var(--route)',
-    borderColor: 'var(--route)',
+    fontSize: '17px',
+    fontWeight: 600,
+    marginBottom: '4px',
   },
-  '& input': { margin: 0 },
   '& .consent': { display: 'flex', gap: '10px', alignItems: 'start' },
-  '& .consent input': { flexShrink: 0, width: '17px', height: '17px', marginTop: '2px' },
-  '& .example[hidden]': { display: 'none' },
-  '&:has(input[value="10"]:checked) .snow20, &:has(input[value="30"]:checked) .snow20': { display: 'none' },
-  '&:has(input[value="10"]:checked) .example.snow10, &:has(input[value="30"]:checked) .example.snow30': {
-    display: 'grid',
+  '& .consent input': { flexShrink: 0, width: '17px', height: '17px', margin: '2px 0 0' },
+  '& .sample': {
+    border: '1px dashed var(--route)',
+    padding: '10px',
+    borderRadius: 'var(--radius-m)',
+    background: 'var(--route-soft)',
   },
-  '& .sample': { overflow: 'hidden' },
-  '& .mast': { background: 'var(--route-soft)', color: 'var(--route)', padding: '20px 24px 0' },
-  '& .mast .caps': { color: 'inherit' },
-  '& .ridge': { width: 'calc(100% + 48px)', maxWidth: 'none', margin: '0 -24px', height: 'auto' },
-  '& .example': { display: 'grid', gap: '16px' },
-  '& .amount': { fontFamily: 'var(--font-cond)', fontSize: '56px', fontWeight: 600, lineHeight: 1 },
-  '& .change': { color: 'var(--up)', fontWeight: 600, fontSize: '16px' },
-  '& .details': { borderTop: '1px solid var(--rule)', paddingTop: '12px', flexWrap: 'wrap' },
+  '& .notice': {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '4px 10px',
+    flexWrap: 'wrap',
+    padding: '10px 15px',
+    margin: '-10px -10px 10px',
+    background: 'var(--route)',
+    color: 'var(--route-ink)',
+  },
+  '& .notice h2': { font: '600 19px var(--font)' },
+  '& .email': { background: 'var(--panel)' },
+  '& .mast': { position: 'relative', color: 'var(--route)', background: 'var(--route-soft)' },
+  '& .brandline': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    position: 'absolute',
+    left: '14px',
+    top: '10px',
+    font: '500 18px var(--font-serif)',
+  },
+  '& .ridge': { width: '100%', height: '80px', paddingTop: '10px' },
+  '& #pow-message': { padding: '16px clamp(12px,2vw,22px)' },
+  '& .preview-link': { display: 'none' },
+  '@media (scripting: none)': { '& #pow-rule': { display: 'none' } },
+  '@media (max-width:760px)': {
+    '& .preview-link': { display: 'block', fontWeight: 600 },
+    '& .notice': { flexDirection: 'column', alignItems: 'start' },
+    '& .ridge': { height: '74px', paddingTop: '24px' },
+  },
 })
 
-export function AlertsPage(handle: Handle<{ shell: Shell; error?: string; saved?: number }>) {
+export function AlertsPage(
+  handle: Handle<{ shell: Shell; error?: string; saved?: boolean; rule?: PowRule }>,
+) {
   return () => {
-    let { shell, error, saved } = handle.props
+    let { shell, error, saved, rule = defaultRule } = handle.props
     return (
       <Document shell={shell} path={paths.alerts.href()} title="Pow alerts · Truflake">
         <div class="page" mix={alerts}>
           <Nav current="alerts" />
           <main mix={layout}>
             <h1>Pow alerts</h1>
-            <p class="lead">
-              How much snow would get you out of bed? Pick a threshold for tomorrow’s alpine forecast at
-              Revelstoke.
-            </p>
+            <p class="lead">Get an email when Revelstoke’s alpine forecast reaches your snow total.</p>
             <div class="columns">
               {saved ? (
                 <section class="panel stack" role="status">
                   <h2>Signup received</h2>
+                  <p class="rule">
+                    Your request<strong>{ruleLabel(rule)}</strong>Starting tomorrow in Revelstoke.
+                  </p>
                   <p>
-                    We’re collecting requests for Pow alerts. We’ll ask you to confirm your email before
-                    alerts start.
+                    We’ll ask you to confirm your email before alerts start. Repeat signups keep your original
+                    settings.
                   </p>
                   <a href={routes.home.href() + '#forecast'}>Check the alpine forecast →</a>
                 </section>
               ) : (
-                <form class="panel stack" action={paths.signup.href()} method="post">
-                  <h2>Join the early list</h2>
-                  <p class="small">
-                    Email delivery hasn’t started yet. We’ll ask you to confirm your address before sending
-                    alerts.
-                  </p>
+                <form id="pow-signup" class="panel stack" action={paths.signup.href()} method="post">
+                  <h2>Your snow alert</h2>
                   <input type="text" name="website" hidden autoComplete="off" />
-                  <fieldset>
-                    <legend class="label">Alert me at</legend>
-                    <div class="row">
-                      {[10, 20, 30].map((n) => (
-                        <label class="choice" key={n}>
-                          <input type="radio" name="minimum" value={String(n)} checked={n === 20} />
-                          {n}+ cm
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
+                  <div class="pair">
+                    <label>
+                      <span class="label">At least</span>
+                      <span class="units">
+                        <input
+                          name="minimum"
+                          aria-label="Minimum snowfall in centimetres"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={maxSnow}
+                          step={1}
+                          value={String(rule.minimum)}
+                          required
+                        />
+                        <b>cm</b>
+                      </span>
+                    </label>
+                    <label>
+                      <span class="label">Over the next</span>
+                      <select name="days" required>
+                        {Array.from({ length: maxDays }, (_, i) => i + 1).map((n) => (
+                          <option key={n} value={String(n)} selected={rule.days === n}>
+                            {n} {n === 1 ? 'day' : 'days'}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div class="rule">
+                    <strong id="pow-rule" aria-live="polite">
+                      {ruleLabel(rule)}
+                    </strong>
+                    <p>We add up the snow for all selected days, starting tomorrow in Revelstoke.</p>
+                  </div>
+                  <a class="preview-link" href="#preview">
+                    See a sample email ↓
+                  </a>
                   <label>
                     <span class="label">Email address</span>
                     <input
@@ -362,57 +428,53 @@ export function AlertsPage(handle: Handle<{ shell: Shell; error?: string; saved?
                   </label>
                   <label class="consent">
                     <input type="checkbox" name="consent" value="yes" required />
-                    Email me when the forecast hits my threshold, at most once a day.
+                    Email me when the forecast reaches this total, at most once a day.
                   </label>
                   {error ? (
                     <p role="alert" class="error">
                       {error}
                     </p>
                   ) : null}
-                  <button class="primary">Sign up for Pow alerts</button>
+                  <button class="primary">Join the early list</button>
+                  <p class="small">
+                    Delivery hasn’t started yet. We’ll ask you to confirm your address before sending alerts.
+                  </p>
                 </form>
               )}
-              <section class="panel sample" aria-label="Example alert">
-                <div class="mast">
-                  <div class="row caps">
-                    <Snowflake size={26} /> Sample email · Example forecast
-                  </div>
-                  <svg viewBox="0 0 500 112" class="ridge" aria-hidden="true" fill="currentColor">
-                    <path
-                      opacity=".18"
-                      d="M0 76L43 46L60 54L102 22L142 57L178 44L207 66L290 30L338 67L398 29L441 53L476 24L500 38V112H0Z"
-                    />
-                    <path
-                      opacity=".32"
-                      d="M0 50L54 80L87 51L118 67L136 55L163 76L210 41L246 57L284 22L316 49L350 27L402 78L435 67L500 86V112H0Z"
-                    />
-                    <path d="M0 90L28 77L101 100L148 81L176 87L222 51L238 55L282 10L298 36L306 33L341 71L360 67L398 91L458 56L500 74V112H0Z" />
-                    <path
-                      fill="var(--panel)"
-                      d="M202 76L223 54L239 58L281 15L273 36L283 32L251 73L260 50L234 67L230 61ZM286 22L297 40L306 37L329 63L301 48L304 58Z"
-                    />
-                  </svg>
+              <section id="preview" class="sample" aria-labelledby="preview-title">
+                <div class="notice">
+                  <h2 id="preview-title">Email preview</h2>
+                  <span>Fictional forecast · Sample data</span>
                 </div>
-                <div class="stack">
-                  <h2>Tomorrow at Revelstoke</h2>
-                  {[10, 20, 30].map((n) => (
-                    <div key={n} hidden={n !== (saved || 20)} class={`example snow${n}`}>
-                      <div class="row">
-                        <span class="amount">{n + 4} cm</span>
-                        <span class="change">↑ 8 cm since yesterday</span>
-                      </div>
-                      <p class="small">
-                        Yesterday’s forecast called for {n - 4} cm. The latest update puts tomorrow above the{' '}
-                        {n} cm mark.
-                      </p>
+                <div class="email">
+                  <div class="mast">
+                    <div class="brandline">
+                      <Snowflake size={19} />
+                      Truflake
                     </div>
-                  ))}
-                  <div class="row details">
-                    <span>
-                      Freezing level <b>900 m</b>
-                    </span>
-                    <a href={routes.home.href() + '#forecast'}>See live forecast →</a>
+                    <svg
+                      viewBox="0 0 500 112"
+                      class="ridge"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                      fill="currentColor"
+                    >
+                      <path
+                        opacity=".18"
+                        d="M0 76L43 46L60 54L102 22L142 57L178 44L207 66L290 30L338 67L398 29L441 53L476 24L500 38V112H0Z"
+                      />
+                      <path
+                        opacity=".32"
+                        d="M0 50L54 80L87 51L118 67L136 55L163 76L210 41L246 57L284 22L316 49L350 27L402 78L435 67L500 86V112H0Z"
+                      />
+                      <path d="M0 90L28 77L101 100L148 81L176 87L222 51L238 55L282 10L298 36L306 33L341 71L360 67L398 91L458 56L500 74V112H0Z" />
+                      <path
+                        fill="var(--panel)"
+                        d="M202 76L223 54L239 58L281 15L273 36L283 32L251 73L260 50L234 67L230 61ZM286 22L297 40L306 37L329 63L301 48L304 58Z"
+                      />
+                    </svg>
                   </div>
+                  <div id="pow-message" innerHTML={unsafeHTML(powEmail(rule, exampleForecast(rule), true))} />
                 </div>
               </section>
             </div>

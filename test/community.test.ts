@@ -55,6 +55,7 @@ describe('Community pages', () => {
       let signup = {
         email: 'pow+early@example.org',
         minimum: 20,
+        days: 3,
         requestedAt: new Date().toISOString(),
         status: 'pending' as const,
       }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import type { PowRule } from '../ui/public/pow-alert.ts'
 import { getRedis } from './storage.ts'
 
 export function digest(value: string) {
@@ -66,9 +67,8 @@ export interface Idea {
   created: string
 }
 
-export interface Signup {
+export interface Signup extends PowRule {
   email: string
-  minimum: number
   requestedAt: string
   status: 'pending'
 }

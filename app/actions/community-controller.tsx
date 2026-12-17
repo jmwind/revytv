@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createController } from 'remix/router'
+import { assets } from '../assets.ts'
+import { maxDays, maxSnow, readRule } from '../ui/public/pow-alert.ts'
 import { routes } from '../routes.ts'
 import type { AppContext } from '../router.ts'
 import {
@@ -18,6 +20,14 @@ const paths = routes.community
 const noStore = { 'Cache-Control': 'private, no-store' }
 const pageSize = 25
 const shell = () => loadShell({ staticPage: true })
+
+async function alertShell() {
+  let [layout, scriptEntry] = await Promise.all([
+    shell(),
+    assets.getScriptEntry('app/actions/public/pow-alerts.ts'),
+  ])
+  return { ...layout, scriptEntry }
+}
 
 function identity(request: Request) {
   let cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)tf_vote=([a-f0-9-]{36})(?:;|$)/)?.[1]
@@ -107,17 +117,22 @@ function submit(kind: 'idea' | 'vote' | 'signup') {
       if (form instanceof Response) return form
       if (kind === 'signup') {
         let email = (form.get('email') ?? '').trim().toLowerCase()
-        let minimum = Number(form.get('minimum'))
-        if (!validEmail(email) || ![10, 20, 30].includes(minimum) || form.get('consent') !== 'yes')
+        let rule = readRule(form.get('minimum'), form.get('days'))
+        if (!validEmail(email) || !rule || form.get('consent') !== 'yes')
           return context.render(
             <AlertsPage
-              shell={await shell()}
-              error="Check your email address, choose a snow depth and confirm you want alerts."
+              shell={await alertShell()}
+              rule={rule ?? undefined}
+              error={
+                rule
+                  ? 'Check your email address and confirm you want alerts.'
+                  : `Choose 1–${maxSnow} cm over 1–${maxDays} days.`
+              }
             />,
             { status: 422, headers: noStore },
           )
-        await community.signup({ email, minimum, requestedAt: new Date().toISOString(), status: 'pending' })
-        return back(paths.alerts.href() + '?saved=' + minimum)
+        await community.signup({ email, ...rule, requestedAt: new Date().toISOString(), status: 'pending' })
+        return back(paths.alerts.href() + `?saved=${rule.minimum}&days=${rule.days}`)
       }
       let { visitor, headers } = identity(context.request)
       if (kind === 'idea') {
@@ -154,9 +169,14 @@ export default createController(paths, {
     vote: submit('vote'),
     signup: submit('signup'),
     async alerts(context) {
-      let saved = Number(context.url.searchParams.get('saved'))
+      let params = context.url.searchParams
+      let rule = readRule(params.get('saved'), params.get('days') ?? '1')
       return context.render(
-        <AlertsPage shell={await shell()} saved={[10, 20, 30].includes(saved) ? saved : undefined} />,
+        <AlertsPage
+          shell={rule ? await shell() : await alertShell()}
+          rule={rule ?? undefined}
+          saved={!!rule}
+        />,
         { headers: noStore },
       )
     },

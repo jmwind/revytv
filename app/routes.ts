@@ -1,4 +1,4 @@
-import { get, route } from 'remix/routes'
+import { get, post, route } from 'remix/routes'
 
 export const routes = route({
   assets: get('/assets/*path'),
@@ -7,6 +7,13 @@ export const routes = route({
   history: get('/history'),
   audit: get('/audit'),
   about: get('/about'),
+  community: route({
+    feedback: get('/feedback'),
+    suggest: post('/feedback'),
+    vote: post('/feedback/vote'),
+    alerts: get('/pow-alerts'),
+    signup: post('/pow-alerts'),
+  }),
   api: route('/api', {
     snowReport: get('/snow-report'),
     summerForecast: get('/summer-forecast'),

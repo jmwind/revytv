@@ -12,6 +12,8 @@ Free, no accounts.
   temperatures and bike videos; force it with `/tv?summer` or `/tv?winter`.
 - `/history` — this season against the historical range, with every season toggleable
 - `/audit` — forecast audit with one to eight days of lead time. Old calendar links redirect here.
+- `/feedback` — public ideas, search and anonymous upvotes
+- `/pow-alerts` — private early signup for forecast emails
 - `/about` — the origin story
 - JSON: `/api/snow-report`, `/api/historical`, `/api/historical?raw`, `/api/calendar-data?year=`, `/api/summer-forecast`
 
@@ -33,6 +35,25 @@ To use the real store, put `KV_REST_API_URL` and `KV_REST_API_TOKEN` in `.env.lo
 npm test          # remix test: parsers, date mapping, historical comparison
 npm run typecheck
 ```
+
+## Feedback and Pow alerts
+
+Local runs keep ideas, votes and pending signups in the ignored file
+`data/community.json`, even when the dashboard reads forecast data from Redis.
+Vercel uses the existing Redis connection with separate `community:preview:` and
+`community:production:` prefixes. Both forms work without JavaScript.
+
+The board checks submissions for profanity, spam and contact details before publishing.
+This filter can miss abuse. To remove a post, use its fragment ID from the board URL
+with `HDEL community:production:ideas <id>` in Redis. A first-party cookie remembers
+votes for a year. Clearing cookies or changing browsers gives a visitor a new identity.
+The board reads all ideas and counts to search and rank them, then renders 25 per page.
+
+The private `pow` hash stores a single pending request per normalized email address,
+including the requested snow threshold and timestamp. Repeat requests leave the first
+preference intact. There is no mail job yet. Before enabling delivery, verify ownership
+of each address, support unsubscribe and send only to confirmed subscribers.
+The sample email uses illustrative numbers for the selected threshold.
 
 ## How it works
 

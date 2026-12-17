@@ -1,68 +1,94 @@
-import { clientEntry, css } from 'remix/component'
+import { clientEntry, css, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { agoLabel, formatDateTime, formatTime } from './format.ts'
-
-const REFRESH_MS = 10 * 60 * 1000
+import { formatDateTime, formatTime } from './format.ts'
 
 const style = css({
-  color: 'var(--ink-3)',
-  fontSize: '12px',
-  whiteSpace: 'nowrap',
-  '& b': { color: 'var(--ink-2)', fontWeight: 500 },
+  position: 'relative',
+  '& summary': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '7px',
+    cursor: 'pointer',
+    listStyle: 'none',
+    minHeight: '40px',
+    color: 'var(--ink)',
+  },
+  '& summary::-webkit-details-marker': { display: 'none' },
+  '& summary:hover, &[open] summary': { color: 'var(--route)' },
+  '& .source': {
+    position: 'absolute',
+    right: 0,
+    top: '100%',
+    zIndex: 20,
+    padding: '16px',
+    width: 'min(310px, 100vw - 32px)',
+    whiteSpace: 'normal',
+    font: '14px/1.5 var(--font)',
+    color: 'var(--ink-2)',
+    letterSpacing: 0,
+  },
+  '& b': { display: 'block', color: 'var(--ink)', fontWeight: 600, marginBottom: '6px' },
+  '& p': { marginBottom: '8px' },
 })
 
 export interface FreshnessProps {
-  /** When the resort's figures last changed. */
+  source: string
   changedAt: string
-  /** When Environment Canada issued the forecast, if the page says. */
   issuedAt: string | null
-  /** When our server last read the page. */
   fetchedAt: string
 }
 
-// "Forecast 1:00 a.m.", with the rest in the tooltip; reloads the page every ten minutes.
 export const Freshness = clientEntry(import.meta.url, function Freshness(handle: Handle<FreshnessProps>) {
-  let now: number | null = null
-
+  let details: HTMLDetailsElement | undefined
   handle.queueTask(() => {
     if (handle.signal.aborted) return
-    now = Date.now()
-    handle.update()
-    let tick = setInterval(() => {
-      now = Date.now()
-      handle.update()
-    }, 30_000)
+    let { signal } = handle
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (details?.open && !event.composedPath().includes(details)) details.open = false
+      },
+      { signal },
+    )
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape' && details?.open) {
+          details.open = false
+          details.querySelector('summary')?.focus()
+        }
+      },
+      { signal },
+    )
     let reload = setInterval(() => {
       if (document.visibilityState === 'visible') handle.frames.top.reload()
-    }, REFRESH_MS)
-    handle.signal.addEventListener('abort', () => {
-      clearInterval(tick)
-      clearInterval(reload)
-    })
+    }, 600_000)
+    handle.signal.addEventListener('abort', () => clearInterval(reload))
   })
 
   return () => {
-    let { changedAt, issuedAt, fetchedAt } = handle.props
-    let title = [
-      issuedAt ? `Environment Canada forecast issued ${formatDateTime(issuedAt)}` : null,
-      `Resort figures last changed ${formatDateTime(changedAt)}`,
-      `Page checked ${formatTime(fetchedAt)}, every 10 minutes`,
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    let { changedAt, issuedAt, fetchedAt, source } = handle.props
+    let time = formatTime(issuedAt ?? fetchedAt)
     return (
-      <span mix={style} title={title}>
-        {issuedAt ? (
-          <>
-            Forecast <b>{formatTime(issuedAt)}</b>
-          </>
-        ) : (
-          <>
-            Checked <b>{now ? agoLabel(fetchedAt, now) : formatTime(fetchedAt)}</b>
-          </>
-        )}
-      </span>
+      <details mix={[style, ref((node) => (details = node))]}>
+        <summary
+          aria-label={`${issuedAt ? 'Forecast issued' : 'Report checked'} at ${time} · Show forecast details`}
+        >
+          {time}
+        </summary>
+        <div class="panel source">
+          <b>Forecast · Revelstoke time</b>
+          <p>
+            {issuedAt
+              ? `Environment Canada issued the forecast on ${formatDateTime(issuedAt)}`
+              : 'The resort didn’t list a forecast issue time. The clock shows our last check.'}
+          </p>
+          <p>Resort figures last changed on {formatDateTime(changedAt)}</p>
+          <p>Truflake checks every 10 minutes. Last check at {formatTime(fetchedAt)}</p>
+          <a href={source}>Revelstoke Mountain Resort snow report ↗</a>
+        </div>
+      </details>
     )
   }
 })

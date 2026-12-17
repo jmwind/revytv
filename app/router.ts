@@ -3,6 +3,7 @@ import { compression } from 'remix/middleware/compression'
 import { render } from 'remix/middleware/render'
 import { staticFiles } from 'remix/middleware/static'
 
+import communityController from './actions/community-controller.tsx'
 import apiController from './actions/api-controller.ts'
 import legacyController from './actions/legacy-controller.ts'
 import pagesController from './actions/controller.tsx'
@@ -31,5 +32,6 @@ declare module 'remix' {
 }
 
 router.map(routes, pagesController)
+router.map(routes.community, communityController)
 router.map(routes.api, apiController)
 router.map(routes.legacy, legacyController)

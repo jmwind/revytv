@@ -11,7 +11,7 @@ export interface Webcam {
 
 export const WEBCAMS: Webcam[] = [
   { id: 'gnorm', name: 'Gnorm the Powder Gnome', url: 'https://www.revelstokemountainresort.com/uploads/gnorm/gnorm.jpg' },
-  { id: 'kpmc', name: 'Mackenzie Outpost', url: 'https://relay.ozolio.com/pub.api?cmd=poster&oid=EMB_KPMC000010BF' },
+  { id: 'kpmc', name: 'Top of Stoke', url: 'https://relay.ozolio.com/pub.api?cmd=poster&oid=EMB_KPMC000010BF' },
   { id: 'ripper', name: 'Ripper', url: 'https://www.revelstokemountainresort.com/uploads/ripper/ripper-medium.jpg' },
   { id: 'pvwk', name: 'Village', url: 'https://relay.ozolio.com/pub.api?cmd=poster&oid=EMB_PVWK000010B0' },
 ]

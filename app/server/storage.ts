@@ -38,7 +38,7 @@ export function storageMode(): StorageMode {
 }
 
 let redis: Redis | null = null
-function getRedis(): Redis {
+export function getRedis(): Redis {
   if (!redis) redis = Redis.fromEnv()
   return redis
 }

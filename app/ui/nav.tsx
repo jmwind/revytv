@@ -4,13 +4,14 @@ import type { Handle, RemixNode } from 'remix/component'
 import { routes } from '../routes.ts'
 import { Snowflake } from './public/icons.tsx'
 
-export type NavKey = 'home' | 'history' | 'audit' | 'about'
+export type NavKey = 'home' | 'history' | 'audit' | 'about' | 'feedback' | 'alerts'
 
 const items: Array<{ key: NavKey; label: string; href: string }> = [
   { key: 'home', label: 'Now', href: routes.home.href() },
   { key: 'history', label: 'Seasons', href: routes.history.href() },
   { key: 'audit', label: 'Audit', href: routes.audit.href() },
   { key: 'about', label: 'About', href: routes.about.href() },
+  { key: 'feedback', label: 'Feedback', href: routes.community.feedback.href() },
 ]
 
 const barStyle = css({
@@ -93,7 +94,7 @@ const barStyle = css({
     paddingLeft: '14px',
     borderLeft: '1px solid var(--rule)',
   },
-  '& .meta::before': {
+  '& .meta summary::before': {
     content: '""',
     width: '6px',
     height: '6px',
@@ -101,18 +102,44 @@ const barStyle = css({
     background: 'var(--up)',
     flexShrink: 0,
   },
-  '@media (max-width: 1080px)': {
+  '& .alerts': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    whiteSpace: 'nowrap',
+    padding: '7px 10px',
+    borderRadius: 'var(--radius-s)',
+    fontSize: '14px',
+    fontWeight: 600,
+    textDecoration: 'none',
+    background: 'var(--route-soft)',
+  },
+  '& .alerts:hover, & .alerts[aria-current]': { background: 'var(--route)', color: 'var(--route-ink)' },
+  '@media (max-width: 1220px)': {
     '& .datum': { display: 'none' },
   },
+  '@media (max-width: 1000px)': {
+    gap: '12px',
+    '& .brand .sub': { display: 'none' },
+  },
   // Phones: brand and freshness on the first row, the links on their own row below.
-  '@media (max-width: 680px)': {
+  '@media (max-width: 820px)': {
     flexWrap: 'wrap',
     gap: '4px 16px',
     padding: '10px 0 0',
     minHeight: 0,
     '& .brand .sub': { display: 'none' },
-    '& .meta': { marginLeft: 'auto', order: 1, borderLeft: 0, paddingLeft: 0 },
-    '& ul': { order: 2, marginLeft: '-10px', width: 'calc(100% + 20px)', overflowX: 'auto', padding: '0 10px' },
+    '& .alerts': { marginLeft: 'auto' },
+    '& .meta': { borderLeft: 0, paddingLeft: 0 },
+    '& ul': { order: 2, width: '100%', justifyContent: 'space-between' },
+    '& ul a': { padding: '10px 0', fontSize: 'clamp(10px, 3vw, 11.5px)' },
+  },
+  '@media (max-width: 380px)': {
+    gap: '4px 8px',
+    '& .brand': { gap: '5px' },
+    '& .brand .wordmark': { fontSize: '20px' },
+    '& .alerts': { padding: '7px', fontSize: '13px' },
+    '& .alerts svg': { display: 'none' },
   },
 })
 
@@ -142,7 +169,14 @@ export function Nav(handle: Handle<{ current: NavKey; meta?: RemixNode }>) {
           </li>
         ))}
       </ul>
-      {handle.props.meta ? <span class="meta">{handle.props.meta}</span> : null}
+      <a
+        class="alerts"
+        href={routes.community.alerts.href()}
+        aria-current={handle.props.current === 'alerts' ? 'page' : undefined}
+      >
+        <Snowflake size={15} /> Pow alerts
+      </a>
+      {handle.props.meta ? <div class="meta">{handle.props.meta}</div> : null}
     </nav>
   )
 }

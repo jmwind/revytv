@@ -331,7 +331,7 @@ const style = css({
     bottom: '10px',
     left: '114px',
     zIndex: 5,
-    maxWidth: 'calc(100% - 337px)',
+    maxWidth: 'calc(100% - 438px)',
     height: '34px',
     padding: '6px 8px',
     fontFamily: 'var(--font-mono)',
@@ -356,6 +356,10 @@ const style = css({
   '& .fly svg, & .fly:hover': { color: 'var(--route)' },
   '& .fly.ski': {
     left: 'auto', right: '54px', color: 'var(--route-ink)', background: 'var(--route)', minHeight: '34px',
+  },
+  '& .fly.heist': {
+    right: '204px', color: 'var(--ink)', background: 'var(--panel)',
+    boxShadow: 'inset 0 -3px var(--route)',
   },
   '& .fly.race': { right: '142px', background: 'var(--panel)', color: 'var(--ink)' },
   '&.picking .stage > :not(canvas, .drop-info, .hud-zoom, .compass, .pins, .leaders), &.picking .legend, &.picking .fs-btn': { display: 'none' },
@@ -511,6 +515,9 @@ const style = css({
     '& .legend': { gap: '6px 10px', padding: '8px 10px', fontSize: '10px' },
   },
   '@media (max-width: 365px)': {
+    '& .fly.ski': { paddingInline: '6px', fontSize: '10px' },
+    '& .fly.race': { right: '125px' },
+    '& .fly.heist': { right: '178px' },
     '& .compass': { display: 'none' },
   },
   '@media (max-height: 500px)': {
@@ -604,6 +611,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let fly: (() => void) | null = null
   let game: (() => RemixNode) | undefined
   let launch: ((drop?: Drop) => void) | undefined
+  let adventure: (() => void) | undefined
+  let heistStatus = 'Pow Heist'
   let deepSnow = false
   let picking = false
   let missed = false
@@ -960,6 +969,35 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             canvasEl?.focus({ preventScroll: true })
           } else stageEl?.querySelector<HTMLButtonElement>('.free')?.focus({ preventScroll: true })
         })
+      }
+      adventure = async () => {
+        if (preparing || game) return
+        preparing = true
+        heistStatus = 'Loading…'
+        handle.update()
+        try {
+          let { PowHeist } = await import('./heist.tsx')
+          if (handle.signal.aborted) return
+          takeControl()
+          document.body.style.overflow = 'hidden'
+          let leave = () => {
+            game = undefined
+            lastMotionFrame = 0
+            document.body.style.overflow = isFullscreen ? 'hidden' : ''
+            handle.update()
+            handle.queueTask(() => {
+              resize()
+              stageEl?.querySelector<HTMLButtonElement>('.heist')?.focus({ preventScroll: true })
+            })
+          }
+          game = () => <PowHeist renderer={renderer} grid={grid} valley={terrain.uniforms.uValley.value} lite={lite} leave={leave} />
+          heistStatus = 'Pow Heist'
+        } catch {
+          heistStatus = 'Retry heist'
+        } finally {
+          preparing = false
+          if (!handle.signal.aborted) handle.update()
+        }
       }
       launch = async (drop) => {
         if (preparing || game) return
@@ -1582,8 +1620,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           ) : null}
           {!loading && !unavailable && (
             <>
+              <button type="button" class="fly ski heist" title="Pow Heist · Story mode" disabled={preparing} mix={on('click', () => adventure?.())}>
+                {heistStatus}
+              </button>
               <button type="button" class="fly ski race" title="Ski Revy · Timed courses" disabled={preparing} mix={on('click', () => launch?.())}>
-                {preparing && !picking ? 'Loading…' : gameError ? 'Retry' : 'Race'}
+                {preparing && !picking && heistStatus !== 'Loading…' ? 'Loading…' : gameError ? 'Retry' : 'Race'}
               </button>
               <button type="button" class="fly ski free" disabled={preparing} mix={on('click', () => pickMode?.(true))}>
                 Free ski

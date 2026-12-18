@@ -136,7 +136,7 @@ export function modelParts(textured = false) {
 }
 
 // Both cabin finishes share this small glass and lettering texture.
-function cabinArtwork() {
+export function cabinArtwork() {
   let canvas = document.createElement('canvas')
   canvas.width = canvas.height = 512
   let ctx = canvas.getContext('2d')!
@@ -174,7 +174,7 @@ function cabinArtwork() {
 }
 
 // Local +Z is the travel direction. The origin is the grip on the cable.
-function carrier(paint: number | null) {
+export function carrier(paint: number | null) {
   let { box, add, build } = modelParts(paint !== null)
   if (paint !== null) {
     // The end windows bow out at the waist, then taper into a narrow sill.

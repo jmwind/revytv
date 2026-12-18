@@ -225,6 +225,15 @@ are smoothed, and game availability is independent of real-world openings.
 The game modules load only on request. The map stops drawing during a run,
 and the game stops when paused, hidden or finished.
 
+**Pow Heist** is a separate, fictional two-chapter story. Beat the 60-second
+clock to the gold gondola. Drag on the left or use WASD / arrows to move.
+Tap on the right or press Space to shove. Shoves and patrol proximity raise
+heat. Crew passes cool you down and add three seconds each to the getaway.
+In Cabin 01, choose Hollywood (hit three relay gates) or Greely Bowl (land
+two jumps). Use the ski controls above and finish before the deadline.
+Pause with Escape or the on-screen button. Each ending has its own local
+high score. The plaza and illustrations load on demand.
+
 The [terrain build notes](scripts/terrain/README.md) document the imagery, elevation
 sources and offline process. All map assets are served locally from `public/terrain`.
 

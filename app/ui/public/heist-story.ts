@@ -10,11 +10,12 @@ export const clamp = (x: number, max: number) => Math.max(-max, Math.min(max, x)
 // are always traversable. Shoving is a noisy shortcut with a cooldown.
 export function lineup() {
   let player = { x: 0, y: 0, time: 0, heat: 0, shoves: 0, cards: 0, cooldown: 0, step: 0, lean: 0 }
-  let people = Array.from({ length: 13 * 7 }, (_, i) => {
+  let people = Array.from({ length: 18 * 7 }, (_, i) => {
     let row = Math.floor(i / 7),
       col = (i % 7) - 3
-    let x = col * 1.33 + Math.sin(i * 63) * 0.18
-    return { x, home: x, y: 5 + row * 2.75 + 0.32 * Math.sin(i * 42), push: 0, fall: 0 }
+    let x = col * 1.29 + Math.sin(i * 43.3) * 0.23 + Math.sin(row * 0.85) * 0.32
+    let distance = 5 + row * 2 + 0.46 * Math.sin(i * 42) + 0.22 * Math.cos(col * 8 + row)
+    return { x, home: x, y: distance, push: 0, fall: 0 }
   })
   let patrol = [13, 26, 39].map((y) => ({ y, x: 0 }))
   let cards = passXs.map((x, i) => ({ x, y: passYs[i]!, taken: false }))

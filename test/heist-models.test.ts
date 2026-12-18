@@ -34,13 +34,16 @@ describe('Pow Heist models', () => {
     peaks.dispose()
   })
 
-  it('produces indexed, tintable outfits with planted skis in every variant', () => {
+  it('produces indexed, tintable outfits with grounded boots or skis in every variant', () => {
     for (let i = 0; i < 5; i++) {
       let geometry = guest(i)
       geometry.computeBoundingBox()
       let bounds = geometry.boundingBox!
       assert.ok(bounds.min.y >= 0 && bounds.min.y < 0.04)
       assert.ok(bounds.max.y > 1.55 && bounds.max.y < 1.95)
+      let size = bounds.getSize(new Vector3())
+      if (i === 4) assert.ok(size.z > 1.6)
+      else assert.ok(size.z < 1)
       assert.ok(geometry.index)
       assert.equal(geometry.getAttribute('position').count, geometry.getAttribute('color').count)
       assert.ok(geometry.getAttribute('normal').array.every(Number.isFinite))

@@ -338,7 +338,7 @@ export function PowHeist(handle: Handle<Props>) {
     try {
       if (!base) {
         line = lineup()
-        base = plaza(renderer, line, lite, art)
+        base = plaza(renderer, line, lite, art, grid)
       }
       screen('line')
     } catch (err) {
@@ -485,7 +485,7 @@ export function PowHeist(handle: Handle<Props>) {
       let idle = window.requestIdleCallback(() => {
         if (signal.aborted || stage !== 'cover' || document.hidden || base) return
         try {
-          base = plaza(renderer, line, lite, art)
+          base = plaza(renderer, line, lite, art, grid)
           base.compile()
         } catch {
           // Retry through the visible error/retry path on Start.

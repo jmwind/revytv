@@ -30,7 +30,7 @@ export function morning() {
     return texture
   }
   let peaks = load('summit', '#efc6ac')
-  let wood = load('lodge', '#805137')
+  let wood = load('sutton', '#805137')
   let ice = load('powder', '#c7d3e6')
   ice.wrapS = ice.wrapT = T.RepeatWrapping
   ice.anisotropy = 4
@@ -135,7 +135,7 @@ export function laneLight(art: Morning, lite: boolean) {
     fragmentShader: 'void main(){gl_FragColor=vec4(1.);}',
   })
   let ground = new T.Mesh(
-    new T.PlaneGeometry(70, 92),
+    new T.PlaneGeometry(100, 138),
     new T.ShaderMaterial({
       uniforms: {
         ice: { value: art.ice },
@@ -167,7 +167,7 @@ export function laneLight(art: Morning, lite: boolean) {
         float coarse=texture2D(ice,p*.112).g;
         float fine=texture2D(ice,p*.358+coarse*.018).r;
         float relief=.9*(coarse-.815)+.47*(fine-.75);
-        // Old ski ruts, champagne highlights and strips of light between chalets.
+        // Skate tracks, low sunlight, fence shadows and the loading deck.
         vec2 trail=p*.68;
         float cuts=abs(fract(trail.x+.14*sin(trail.y*1.8)+.13*sin(trail.x*16.+trail.y))-.5);
         relief-=(1.-smoothstep(.004,.027,abs(cuts-.133)))*.09*(1.-smoothstep(6.,20.,d));
@@ -176,7 +176,20 @@ export function laneLight(art: Morning, lite: boolean) {
         vec3 iceBlue=vec3(.57,.67,.82)-shade*vec3(.17,.16,.107);
         vec3 snow=mix(iceBlue,vec3(1.,.889,.735),sun)+relief;
         snow+=vec3(1.,.6,.2)*smoothstep(.87,1.,fine)*.24*sun;
-        snow+=vec3(.145,.06,.01)*smoothstep(6.,8.,abs(p.x));
+        float fence=abs(p.x)-7.35;
+        float shadowLine=abs(fence-.34*sign(p.x));
+        snow*=1.-(1.-smoothstep(43.,45.,-p.y))*(.29*(1.-smoothstep(.0,.15,abs(fence)))+.17*(1.-smoothstep(.2,.39,shadowLine)));
+        float apron=p.y+51.-.274*p.x;
+        float booth=1.-smoothstep(10.,15.,abs(p.x+2.));
+        snow*=1.-.36*booth*(1.-smoothstep(5.,12.,abs(apron-1.)));
+        if(abs(apron)<6.2 && abs(p.x+2.)<12.){
+          float ribs=smoothstep(.25,.44,abs(fract(apron*13.)-.5));
+          ribs=mix(ribs,.29,smoothstep(.26,.65,fwidth(apron)*13.));
+          float seam=step(.485,abs(fract((p.x+.274*p.y)*.5)-.5));
+          float frost=smoothstep(3.55,6.25,abs(apron)+relief*2.6);
+          vec3 rubber=vec3(.136,.172,.211)+relief*.36+.053*ribs-.066*seam;
+          snow=mix(rubber,snow,frost);
+        }
         gl_FragColor=vec4(mix(snow,vec3(.88,.73,.69),smoothstep(8.,70.,d)*.51),1.);
       }`,
     }),

@@ -21,7 +21,10 @@ export function outerwear() {
         vec3 p=position;
         float phase=instanceMatrix[3].x*16.+instanceMatrix[3].z*5.;
         float f=smoothstep(.57,1.42,p.y);
-        float turn=.15*f*sin(time*1.12+phase)+.39*smoothstep(1.49,1.6,p.y)*sin(time*.7+phase*1.4);
+        // Carried equipment moves as one rigid piece with the hand.
+        bool carried=color.g>.998 && color.b<.001;
+        if(carried)f=1.;
+        float turn=.15*f*sin(time*1.12+phase)+(carried?0.:.39)*smoothstep(1.49,1.6,p.y)*sin(time*.7+phase*1.4);
         mat2 twist=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
         p.xz=twist*p.xz;
         p.x+=.047*f*sin(time*1.26+phase);
@@ -30,6 +33,7 @@ export function outerwear() {
         a.xz=twist*a.xz;
         n=mat3(instanceMatrix)*a;
         cloth=color.r>.998&&color.b>.998 ? instanceColor : color;
+        if(carried) cloth=mix(vec3(.019,.027,.042),instanceColor.bgr+.05,step(.3,color.r));
         cloth*=.61+.39*smoothstep(.03,1.5,p.y);
         vec4 eye=modelViewMatrix*instanceMatrix*vec4(p,1.);
         depth=-eye.z;
@@ -116,7 +120,7 @@ export function guest(style: number) {
       box(snow, 0.064, 0.21, 0.044, v(0, 1.207, depth))
     }
   for (let s of [-1, 1]) {
-    let stride = 0.061 * Math.sin(style * 4 + s),
+    let stride = (patrol ? 0.061 : 0.123) * Math.sin(style * 4 + s),
       foot = 0.146 * s
     let knee = v(foot, 0.52, -0.109 - lean * 0.55 + stride)
     section(legs, v(0.101 * s, 0.928, 0.057), knee, 0.12, 0.099)
@@ -124,17 +128,62 @@ export function guest(style: number) {
     section(legs, knee, v(foot, 0.192, stride), 0.094, 0.101)
     shape(ink, foot, 0.135, stride, 0.084, 0.113, 0.169)
     box(0x88959c, 0.127, 0.021, 0.077, v(foot, 0.163, 0.078 + stride))
-    box(ink, 0.119, 0.032, 1.69, v(foot, 0.033, stride - 0.035))
-    box(style % 2 ? amber : shell, 0.116, 0.007, 0.16, v(foot, 0.051, 0.64 + stride))
-    box(ink, 0.112, 0.089, 0.122, v(foot, 0.093, 0.18 + stride))
+    if (!patrol) {
+      box(charcoal, 0.159, 0.046, 0.33, v(foot, 0.024, stride))
+      for (let y of [0.105, 0.152, 0.19]) box(0xa7bacb, 0.142, 0.017, 0.051, v(foot, y, stride - 0.082))
+    } else {
+      box(ink, 0.119, 0.032, 1.69, v(foot, 0.033, stride - 0.035))
+      box(style % 2 ? amber : shell, 0.116, 0.007, 0.16, v(foot, 0.051, 0.64 + stride))
+      box(ink, 0.112, 0.089, 0.122, v(foot, 0.093, 0.18 + stride))
+    }
     let arm = v(0.212 * s, shoulder - 0.023, -lean)
     let elbow = v(0.298 * s, shoulder - 0.283, -lean + 0.041)
     let grip = v((0.319 + style * 0.012) * s, 1.09 + 0.103 * Math.sin(s + style * 3), -lean - 0.234)
+    if (!patrol && s === -1 && style !== 3) grip.set(-0.3, 0.898, -lean + 0.006)
     shape(shell, arm.x, arm.y, arm.z, 0.091, 0.102, 0.102)
     section(shell, arm, elbow, 0.096, 0.082)
     shape(shell, elbow.x, elbow.y, elbow.z, 0.083, 0.087, 0.081)
     section(style === 3 ? ink : shell, elbow, grip, 0.086, 0.064)
     shape(ink, grip.x, grip.y, grip.z, 0.077, 0.084, 0.084)
+    if (!patrol && s === 1) {
+      // Base gondola loads on foot. Bindings and brake arms face out.
+      // Green is reserved as the vertex mask for the carried equipment.
+      let board = style === 2
+      let angle = [0.12, -0.14, 0.03, -0.07][style]!
+      let x = 0.421,
+        z = grip.z
+      function part(w: number, h: number, d: number, dx: number, y: number, dz: number, dye = false) {
+        add(
+          new T.BoxGeometry(w, h, d).rotateX(angle),
+          dye ? 0xffff00 : 0x00ff00,
+          v(
+            x + dx,
+            1 + y * Math.cos(angle) - dz * Math.sin(angle),
+            z + y * Math.sin(angle) + dz * Math.cos(angle),
+          ),
+        )
+      }
+      if (board) {
+        part(0.035, 1.42, 0.29, 0, 0, 0, true)
+        for (let end of [-1, 1]) {
+          shape(0xffff00, x, 1 + end * 0.7, z + Math.sin(angle) * end * 0.7, 0.018, 0.136, 0.145)
+          part(0.125, 0.135, 0.25, 0.074, end * 0.29, 0)
+          part(0.16, 0.21, 0.06, 0.084, end * 0.29, -0.11, true)
+        }
+      } else {
+        for (let side of [-1, 1]) {
+          part(0.022, 1.78, 0.113, 0.014 * side, 0, 0, true)
+          part(0.024, 0.15, 0.118, 0.014 * side, 0.68, 0)
+          part(0.058, 0.144, 0.083, 0.056 * side, -0.22, 0)
+          part(0.072, 0.09, 0.072, 0.061 * side, 0.145, 0)
+          part(0.026, 0.1, 0.115, 0.015 * side, -0.8, 0)
+          part(0.011, 1.14, 0.012, 0.022 * side, -0.28, -0.091)
+          part(0.052, 0.01, 0.052, 0.022 * side, -0.74, -0.091)
+        }
+      }
+      continue
+    }
+    if (!patrol && style !== 3) continue
     let tip = v(s * 0.411, 0.04, 0.13 + stride)
     let up = grip.clone().sub(tip).normalize()
     let right = v(0, 0, 1).cross(up).normalize()

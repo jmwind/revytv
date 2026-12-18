@@ -234,7 +234,14 @@ two jumps). Use the ski controls above and finish before the deadline.
 Pause with Escape or the on-screen button. Each ending has its own local
 high score.
 
-The game uses mapped ski courses with a fictional sunrise panorama. Its
+The village approach follows the [resort map](https://www.revelstokemountainresort.com/site/assets/files/19486/village_map_-_60x48_-_print.pdf)
+and [winter views of the lower terminal](https://liftblog.com/revelation-gondola-revelstoke-bc/).
+The lower lift uses the same elevation grid as the map and tower spacing
+from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+The hotel façades are original generated artwork. The queue layout, gold cabin
+and sunrise panorama are fictional.
+
+The game uses mapped ski courses. Its
 textures and station models load only after choosing **Pow Heist**. The
 cover image gets priority on slow connections. During play the game uses
 the existing WebGL renderer, batches the crowd by outfit and projects

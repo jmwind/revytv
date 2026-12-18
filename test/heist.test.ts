@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { describe, it } from 'remix/test'
 import * as assert from 'remix/assert'
+import { lowerLift } from '../app/ui/public/heist-village.ts'
 import { decodeHeights } from '../app/ui/public/terrain-data.ts'
 import { chaseTime, getaway, lineup, platform, type Deal } from '../app/ui/public/heist-story.ts'
 
@@ -47,6 +48,19 @@ describe('Pow Heist', () => {
       Uint8Array.from(gunzipSync(readFileSync(new URL('../public/terrain/' + file, import.meta.url)))).buffer,
       lite,
     )
+    it('keeps the lower gondola on its towers and clear of ' + file, () => {
+      let { height, towers, yaw, rope } = lowerLift(grid)
+      assert.ok(yaw < 0 && yaw > -Math.PI / 2)
+      for (let tower of towers) assert.ok(Math.abs(rope(tower.d) - tower.rope) < 0.0001)
+      for (let d = 0; d <= 384; d++) {
+        for (let offset of [-2.9, 2.9]) {
+          let x = -(17 + d) * Math.cos(yaw) + offset * Math.sin(yaw)
+          let z = -51 + (17 + d) * Math.sin(yaw) + offset * Math.cos(yaw)
+          assert.ok(rope(d) - 54 * 0.079 > height(x, z))
+        }
+      }
+    })
+
     function play(deal: Deal, objective: boolean, brake = false) {
       let game = getaway(grid, deal, lineup().player)
       for (let i = 0; i < 120 * 75; i++) {

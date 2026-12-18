@@ -13,6 +13,8 @@ import {
   normalize,
   validEmail,
 } from '../server/community.ts'
+import { loadFeed } from '../server/x-feed.ts'
+import { XPage } from './x-page.tsx'
 import { loadShell } from './document.tsx'
 import { AlertsPage, FeedbackPage } from './community-page.tsx'
 
@@ -29,7 +31,7 @@ async function alertShell() {
   return { ...layout, scriptEntry }
 }
 
-function identity(request: Request) {
+function identity(request: Request, path = '/feedback') {
   let cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)tf_vote=([a-f0-9-]{36})(?:;|$)/)?.[1]
   let id = cookie ?? randomUUID()
   let headers = new Headers(noStore)
@@ -37,7 +39,7 @@ function identity(request: Request) {
   if (!cookie)
     headers.set(
       'Set-Cookie',
-      `tf_vote=${id}; Path=/feedback; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`,
+      `tf_vote=${id}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`,
     )
   return { visitor: digest(id), headers }
 }
@@ -164,6 +166,38 @@ function submit(kind: 'idea' | 'vote' | 'signup') {
 
 export default createController(paths, {
   actions: {
+    async x(context) {
+      let { visitor, headers } = identity(context.request, '/x')
+      headers.set('X-Robots-Tag', 'noindex, nofollow')
+      let [layout, scriptEntry, feed] = await Promise.all([
+        shell(),
+        assets.getScriptEntry('app/actions/public/x-ratings.ts'),
+        loadFeed(community, visitor).catch(error => {
+          console.error('Draft feed unavailable', error)
+          return null
+        }),
+      ])
+      return context.render(<XPage shell={{ ...layout, scriptEntry }} feed={feed} />,
+        { headers, status: feed ? 200 : 503 })
+    },
+    async rateDraft({ request }) {
+      try {
+        let form = await readForm(request, 'vote')
+        if (form instanceof Response) return form
+        let date = form.get('date') ?? ''
+        let vote = form.get('vote')
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (vote !== '1' && vote !== '-1' && vote !== '0'))
+          return failure(400, 'Invalid rating.')
+        let { visitor, headers } = identity(request, '/x')
+        if (!(await community.rate(date, visitor, vote === '1' ? 1 : vote === '-1' ? -1 : 0)))
+          return failure(404, 'Draft not found.')
+        if (request.headers.get('accept') === 'application/json')
+          return new Response(null, { status: 204, headers })
+        return back(paths.x.href() + '#draft-' + date, headers)
+      } catch {
+        return failure(503, 'Couldn’t save your rating. Please try again.')
+      }
+    },
     feedback: (context) => feedback(context),
     suggest: submit('idea'),
     vote: submit('vote'),

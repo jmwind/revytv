@@ -6,6 +6,7 @@
       "maxDuration": 30
     }
   },
+  "crons": [{ "path": "/x", "schedule": "0 14 * * *" }],
   "headers": [
     {
       "source": "/terrain/(.*)",

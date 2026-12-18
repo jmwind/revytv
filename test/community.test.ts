@@ -91,7 +91,7 @@ describe('Community pages', () => {
   })
 
   it('rejects cross-origin, oversized and non-form posts before storage', async () => {
-    for (let path of ['/feedback', '/feedback/vote', '/pow-alerts']) {
+    for (let path of ['/feedback', '/feedback/vote', '/pow-alerts', '/x/rate']) {
       let post = (origin: string, body: string | URLSearchParams) =>
         router.fetch(
           new Request('https://truflake.com' + path, { method: 'POST', headers: { origin }, body }),

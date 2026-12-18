@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { PowRule } from '../ui/public/pow-alert.ts'
+import type { Draft, FeedState, FeedStore, Rating } from './x-feed.ts'
 import { getRedis } from './storage.ts'
 
 export function digest(value: string) {
@@ -87,7 +88,7 @@ interface Board {
   voted: string[]
 }
 
-interface CommunityStore {
+interface CommunityStore extends FeedStore {
   board(visitor: string): Promise<Board>
   post(idea: Idea): Promise<boolean>
   vote(id: string, visitor: string, add: boolean): Promise<boolean>
@@ -99,6 +100,9 @@ interface LocalData {
   ideas: Board['ideas']
   votes: Record<string, string[]>
   signups: Record<string, Signup>
+  drafts?: Record<string, Draft>
+  ratings?: Record<string, Record<string, Rating>>
+  scores?: FeedState['scores']
 }
 
 // Local writes are synchronous in the single dev server, even with production
@@ -115,6 +119,34 @@ export function localCommunity(path: string): CommunityStore {
     renameSync(path + '.tmp', path)
   }
   return {
+    async feed(visitor, dates) {
+      let data = read()
+      let drafts: FeedState['drafts'] = {}
+      for (let date of dates) {
+        let draft = data.drafts?.[date]
+        if (draft) drafts[date] = draft
+      }
+      return { drafts, ratings: data.ratings?.[visitor] ?? {}, scores: data.scores ?? {} }
+    },
+    async saveDrafts(drafts) {
+      let data = read()
+      data.drafts ??= {}
+      for (let draft of drafts) data.drafts[draft.date] ??= draft
+      save(data)
+    },
+    async rate(date, visitor, rating) {
+      let data = read()
+      let draft = data.drafts?.[date]
+      if (!draft) return false
+      data.ratings ??= {}
+      let ratings = data.ratings[visitor] ??= {}
+      let scores = data.scores ??= {}
+      let change = rating - (ratings[date] ?? 0)
+      scores[draft.voice] = (scores[draft.voice] ?? 0) + change
+      ratings[date] = rating
+      save(data)
+      return true
+    },
     async board(visitor) {
       let { ideas, votes } = read()
       let counts: Board['counts'] = {}
@@ -157,10 +189,39 @@ export function localCommunity(path: string): CommunityStore {
 
 function deployedCommunity(scope: string): CommunityStore {
   let prefix = 'community:' + scope
+  let drafts = prefix + ':x:drafts'
+  let scores = prefix + ':x:scores'
+  let ratings = (visitor: string) => prefix + ':x:ratings:' + visitor
   let ideas = prefix + ':ideas'
   let counts = prefix + ':counts'
   let votes = (visitor: string) => prefix + ':votes:' + visitor
   return {
+    async feed(visitor, dates) {
+      let [posts, votes, totals] = await getRedis().pipeline()
+        .hmget<FeedState['drafts']>(drafts, ...dates)
+        .hmget<FeedState['ratings']>(ratings(visitor), ...dates)
+        .hgetall<FeedState['scores']>(scores)
+        .exec()
+      return { drafts: posts ?? {}, ratings: votes ?? {}, scores: totals ?? {} }
+    },
+    async saveDrafts(posts) {
+      let batch = getRedis().pipeline()
+      for (let draft of posts) batch.hsetnx(drafts, draft.date, draft)
+      await batch.exec()
+    },
+    async rate(date, visitor, rating) {
+      // Look up the voice server-side. A switch counts twice, a retry zero.
+      let result = await getRedis().eval(`
+        local draft = redis.call('hget', KEYS[1], ARGV[1])
+        if not draft then return 0 end
+        local old = redis.call('hget', KEYS[2], ARGV[1]) or 0
+        local change = tonumber(ARGV[2]) - tonumber(old)
+        redis.call('hincrby', KEYS[3], cjson.decode(draft).voice, change)
+        redis.call('hset', KEYS[2], ARGV[1], ARGV[2])
+        return 1
+      `, [drafts, ratings(visitor), scores], [date, rating])
+      return result === 1
+    },
     async board(visitor) {
       let [posts, totals, voted] = await getRedis()
         .pipeline()

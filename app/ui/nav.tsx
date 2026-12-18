@@ -143,7 +143,7 @@ const barStyle = css({
   },
 })
 
-export function Nav(handle: Handle<{ current: NavKey; meta?: RemixNode }>) {
+export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
   return () => (
     <nav class="page-nav" aria-label="Site" mix={barStyle}>
       <a class="brand" href={routes.home.href()}>

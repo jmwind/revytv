@@ -8,6 +8,8 @@ export const routes = route({
   audit: get('/audit'),
   about: get('/about'),
   community: route({
+    x: get('/x'),
+    rateDraft: post('/x/rate'),
     feedback: get('/feedback'),
     suggest: post('/feedback'),
     vote: post('/feedback/vote'),

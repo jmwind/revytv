@@ -36,6 +36,28 @@ npm test          # remix test: parsers, date mapping, historical comparison
 npm run typecheck
 ```
 
+## Unlisted X preview
+
+Open `/x` directly for Truflake’s daily drafts. The page has no navigation link
+and requests no indexing. Anyone with the URL can read and rate drafts. No X
+account, credentials or publishing calls are involved.
+
+The daily Vercel cron requests the page at 14:00 UTC. A regular visit also fills
+missing drafts when the latest one is absent. The feed uses the latest 14 days
+of the Audit winter, one draft per completed, recorded New Snow day, newest first.
+Dates on the page are report dates. Missing days stay blank. It uses the existing
+archive, so collection still depends on snow report visits. A day-ahead overcall
+of at least 5 cm gets priority. The largest one gets a jump link. Each draft
+links back to Audit for the underlying numbers and forecast revisions.
+
+The first saved text per date wins. Thumbs change the relative frequency of
+Heckler, Baked and Feral lines in future drafts using shared net votes, without
+calling a model or changing the facts. Click the same thumb to undo. A cookie
+scoped to `/x` identifies the browser. Drafts, ratings and scores use the same
+local file and deployment isolation as Feedback, under separate `x:*` hashes
+in Redis. To preview real drafts locally, use the forecast credentials described
+above. Mock forecasts are ignored.
+
 ## Feedback and Pow alerts
 
 Local runs keep ideas, votes and pending signups in the ignored file

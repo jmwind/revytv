@@ -77,7 +77,13 @@ export const border = 78
 export const margin = 36
 
 // A ribbon along the surveyed run, with closer tessellation under the skis.
-export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, lightView: T.Matrix4) {
+export function snowfield(
+  course: Course,
+  shade: T.Texture,
+  shadow: T.Texture,
+  lightView: T.Matrix4,
+  ice?: T.Texture,
+) {
   let width = course.route.width
   let cols = [-border, -56, -44, -38]
   for (let x = -width - 4; x <= width + 4; x += 2) cols.push(x)
@@ -105,7 +111,7 @@ export function snowfield(course: Course, shade: T.Texture, shadow: T.Texture, l
   geometry.setAttribute('uv', new T.BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  let { field, noise, cuts } = snowSurface(geometry, shade, shadow, lightView, course.length)
+  let { field, noise, cuts } = snowSurface(geometry, shade, shadow, lightView, course.length, ice)
   // Save the last eight metres of paired tracks in half-metre intervals.
   // The snow shader reads them in trail space, leaving gaps over jumps.
   let previousS = 0,
@@ -130,6 +136,7 @@ export function snowSurface(
   shadow: T.Texture,
   lightView: T.Matrix4,
   length = 0,
+  ice?: T.Texture,
 ) {
   let noise = noiseMap()
   let cuts = new Float32Array(17).fill(100)
@@ -148,6 +155,7 @@ export function snowSurface(
         shade: { value: shade },
         shadow: { value: shadow },
         lightView: { value: lightView },
+        powder: { value: ice },
       },
       vertexShader: `
       varying vec3 p,n;
@@ -164,7 +172,7 @@ export function snowSurface(
       fragmentShader: `
       varying vec3 p,n;
       varying vec2 trail, light;
-      uniform sampler2D noiseTile, shade, shadow;
+      uniform sampler2D noiseTile, shade, shadow, powder;
       uniform float cuts[17], cutStart;
       uniform vec3 shadeBounds, track;
       void main(){
@@ -183,6 +191,19 @@ export function snowSurface(
         float variation=(granules.r-.5)*.085+(ripple.g-.5)*.071+(drift.b-.5)*.087;
         vec3 snow = mix(vec3(.58,.705,.875),vec3(1.01,.997,.96),smoothstep(.13,.86,sun+variation));
         snow += variation + .12*smoothstep(.9,1.,granules.b);
+        ${
+          ice
+            ? `
+        // Blue pockets of shade and gold light on wind-packed ripples.
+        float grit=texture2D(powder,trail*.094+ripple.xy*.012).g-.82;
+        float wind=texture2D(powder,trail*vec2(.27,.145)).r-.75;
+        float bank=smoothstep(.44,.72,drift.r + .2*variation + .23*grit);
+        vec3 lightSnow=mix(vec3(.63,.728,.877),vec3(1.,.882,.757),.28+.72*bank);
+        snow=lightSnow+grit*.71+wind*.42+variation*.84;
+        snow += vec3(1.,.76,.51)*smoothstep(.88,.99,granules.b)*.24;
+        `
+            : ''
+        }
         // Previous skiers' parallel grooves meander independently of the gates.
         ${
           length
@@ -206,7 +227,7 @@ export function snowSurface(
             snow += .09*(1.-smoothstep(.045,.12,groove))-.235*(1.-smoothstep(.028,.067,groove));
           }
         }
-        snow*=1.-penumbra*vec3(.42,.31,.185);
+        ${ice ? 'snow=mix(snow,snow*vec3(.47,.634,.94),penumbra);' : 'snow*=1.-penumbra*vec3(.42,.31,.185);'}
         gl_FragColor=vec4(mix(snow,vec3(.66,.765,.88),smoothstep(28.,560.,d)),
           ${length ? '1.' : '1.-smoothstep(195.,680.,d)'});
       }

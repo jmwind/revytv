@@ -21,26 +21,39 @@ function release(group: T.Group | T.Scene) {
   for (let m of materials) m.dispose()
 }
 
-function powder(count: number, deep: boolean) {
+function powder(count: number, deep: boolean, ice?: T.Texture) {
   let material = new T.ShaderMaterial({
     transparent: true,
+    uniforms: { flakes: { value: ice } },
     depthWrite: false,
     vertexShader: `
       varying vec2 v;
+      varying vec2 offset;
       varying float fade;
       void main(){
         vec4 eye = viewMatrix * vec4(instanceMatrix[3].xyz,1.);
         eye.xy += position.xy*instanceMatrix[0][0];
         fade=instanceMatrix[1][1];
         v=uv-.5;
+        offset=instanceMatrix[3].xz*.037;
         gl_Position=projectionMatrix*eye;
       }
     `,
     fragmentShader: `
+      uniform sampler2D flakes;
       varying vec2 v;
+      varying vec2 offset;
       varying float fade;
       void main(){
-        gl_FragColor=vec4(.95,.98,1.,(1.-smoothstep(.04,.5,length(v)))*fade);
+        float density=1.-smoothstep(.04,.5,length(v));
+        ${
+          ice
+            ? `
+        float fleck=texture2D(flakes,v*.43+offset).r;
+        float mist=smoothstep(.61,.98,fleck);
+        gl_FragColor=vec4(mix(vec3(.72,.81,.92),vec3(1.,.958,.93),mist),density*fade*(.14+.72*mist));`
+            : 'gl_FragColor=vec4(.95,.98,1.,density*fade);'
+        }
       }
     `,
   })
@@ -68,7 +81,7 @@ function powder(count: number, deep: boolean) {
       part.vel.copy(right).multiplyScalar((side - p.edge) * (1 + random() * 3) * (0.3 + force))
       part.vel.y = 1 + random() * (0.6 + force * 2.4)
       part.age = 0
-      part.size = random() > (deep ? 0.69 : 0.42) ? 0.08 : deep ? 0.88 : 0.44
+      part.size = random() > (deep ? 0.69 : 0.42) ? 0.08 : deep ? (ice ? 0.28 + random() * 0.43 : 0.88) : 0.44
     }
     let visible = 0
     for (let part of particles) {
@@ -91,11 +104,24 @@ function powder(count: number, deep: boolean) {
   }
 }
 
-export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Texture, lite: boolean) {
-  let distant = mountains(grid, valley),
+type RunLight = {
+  sky: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>
+  ice: T.Texture
+  dress: (rider: ReturnType<typeof createRider>) => void
+}
+
+export function skiScene(
+  renderer: T.WebGLRenderer,
+  grid: Grid,
+  valley: T.Texture,
+  lite: boolean,
+  dawn?: RunLight,
+) {
+  let distant = dawn ? new T.Scene().add(dawn.sky) : mountains(grid, valley),
     scene = new T.Scene()
   let atlas = treeAtlas()
   let skier = createRider()
+  dawn?.dress(skier)
   let snow = powder(lite ? 95 : 215, false)
   let flakes: ReturnType<typeof snowfall> | undefined
   function weather(deep: boolean) {
@@ -112,10 +138,15 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     }
     flakes = deep ? snowfall(lite) : undefined
     if (flakes) scene.add(flakes.mesh)
-    snow = powder((lite ? 95 : 215) * (deep ? 2 : 1), deep)
+    snow = powder((lite ? 95 : 215) * (deep ? 2 : 1), deep, dawn?.ice)
     scene.add(snow.mesh)
     sun.intensity = deep ? 1.24 : 2.05
     ambient.intensity = deep ? 2.24 : 1.85
+    if (dawn) {
+      sun.color.setHex(0xffbb77)
+      sun.intensity = 4.5
+      ambient.color.setHex(0xd5e4ff)
+    }
   }
   let camera = new T.PerspectiveCamera(56, 1, 0.18, 1200)
   let far = new T.PerspectiveCamera(56, 1, 2, 48000)
@@ -160,8 +191,12 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     free = undefined
     cleanRun?.()
     course = next
+    if (dawn) {
+      let dir = course.point(52).sub(course.point(0))
+      dawn.sky.material.uniforms.heading!.value = Math.atan2(dir.x, -dir.z)
+    }
     let { trees, shade } = forest(course, atlas)
-    let { field, noise, carve } = snowfield(course, shade, shadow.texture, matrix)
+    let { field, noise, carve } = snowfield(course, shade, shadow.texture, matrix, dawn?.ice)
     let group = new T.Group()
     tracks = carve
     flags = markers(course)
@@ -219,14 +254,14 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     follow += ((free ? -p.edge * 0.32 : p.heading * 0.56) - follow) * (1 - Math.exp(-dt * 4))
     let portrait = camera.aspect < 0.9
     let side = preview ? -0.95 : -follow * 3.5
-    let distance = (preview && !portrait ? 4.48 : 5.48) + Math.min(1, p.speed * 0.037)
+    let distance = (dawn ? 4.12 : preview && !portrait ? 4.48 : 5.48) + Math.min(1, p.speed * 0.037)
     camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
-    camera.position.y += 1.93 - p.air * 0.7 + p.impact * 0.12
+    camera.position.y += (dawn ? 1.48 : 1.93) - p.air * 0.7 + p.impact * 0.12
     if (free) {
       camera.position.y = Math.max(camera.position.y, free.height(camera.position.x, camera.position.z) + 1.2)
     }
     target.copy(base).addScaledVector(forward, 1.4)
-    target.y += (preview && portrait ? 0.68 : 1.48) - p.air * 0.18
+    target.y += (dawn ? 1.12 : preview && portrait ? 0.68 : 1.48) - p.air * 0.18
     if (preview && !portrait) target.addScaledVector(right, -0.72)
     camera.lookAt(target)
     camera.rotateZ(-p.edge * 0.035)
@@ -239,6 +274,7 @@ export function skiScene(renderer: T.WebGLRenderer, grid: Grid, valley: T.Textur
     far.updateProjectionMatrix()
     // Shadow map of the posed athlete. Only the character needs this pass.
     sun.position.copy(right).multiplyScalar(7).addScaledVector(forward, -3)
+    if (dawn) sun.position.copy(right).multiplyScalar(-4).addScaledVector(forward, 9)
     if (free) sun.position.set(7, 6, -3)
     else sun.position.y = 6
     cast.position.copy(base).add(sun.position)

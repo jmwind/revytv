@@ -249,28 +249,28 @@ export function createRider() {
       pole = new Vector3(),
       grip = new Vector3()
     let cuff = shape(torso, graphite, 0, 0, 0, 0.065, 0.074, 0.058)
-    return (turn: number, tuck: number, air: number, swing: number) => {
+    return (turn: number, tuck: number, air: number, swing: number, stride: number, shove: number) => {
       let inner = turn * side
-      ski.position.set(side * (0.183 + 0.04 * air), 0.028 + 0.095 * air, -0.09 * inner)
+      ski.position.set(side * (0.183 + 0.04 * air), 0.028 + 0.095 * air, -0.09 * inner + stride * side)
       ski.rotation.set(0.09 * air, -side * 0.045 * air, -turn * 0.28)
       hip.copy(seat.position).x += side * 0.091
       ankle.copy(ski.position).add(axis.set(0, 0.211, -0.048))
       knee.position.set(
         side * 0.155 + turn * 0.205,
         0.523 - 0.066 * inner - 0.035 * tuck,
-        -0.214 - 0.092 * tuck - 0.09 * inner,
+        -0.214 - 0.092 * tuck - 0.09 * inner + stride * side * 0.72,
       )
       thigh(hip, knee.position)
       shin(knee.position, ankle)
       elbow.position.set(
         side * (0.345 + 0.096 * air + 0.092 * inner),
         0.155 + 0.09 * tuck + 0.124 * inner,
-        0.024 + 0.072 * tuck,
+        0.024 + 0.072 * tuck - stride * side * 0.6 - shove * 0.23,
       )
       glove.position.set(
         side * (0.448 - 0.169 * tuck + 0.169 * air + 0.11 * inner),
-        0.047 + 0.252 * tuck + 0.134 * inner,
-        -0.261 - 0.05 * tuck + swing * side + 0.097 * inner,
+        0.047 + 0.252 * tuck + 0.134 * inner + shove * 0.19,
+        -0.261 - 0.05 * tuck + swing * side + 0.097 * inner - stride * side - shove * 0.25,
       )
       sleeve(shoulder, elbow.position)
       forearm(elbow.position, glove.position)
@@ -286,7 +286,7 @@ export function createRider() {
       basket.quaternion.copy(shaft.quaternion)
     }
   })
-  function pose(p: Rider) {
+  function pose(p: Rider, stride = 0, shove = 0) {
     let air = Math.min(1, p.air * 1.8)
     let tuck = Math.min(1, p.tuck * 0.86 + air * 0.62 + p.impact * 0.9 + 0.18 * Math.abs(p.edge))
     // Counterbalance and shift weight over the downhill boot. Ease back to
@@ -302,7 +302,7 @@ export function createRider() {
     seat.rotation.z = -turn * 0.19
     torso.rotation.set(-0.402 - 0.38 * tuck + 0.082 * air, turn * 0.32, -0.19 * turn, 'ZXY')
     head.rotation.set(0.23 + 0.36 * tuck, -turn * 0.3, 0.14 * turn)
-    for (let update of limbs) update(turn, tuck, air, Math.sin(p.s * 0.21) * 0.081)
+    for (let update of limbs) update(turn, tuck, air, Math.sin(p.s * 0.21) * 0.081, stride, shove)
   }
-  return { root, pose }
+  return { root, torso, head, pose }
 }

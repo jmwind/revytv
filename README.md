@@ -232,7 +232,14 @@ heat. Crew passes cool you down and add three seconds each to the getaway.
 In Cabin 01, choose Hollywood (hit three relay gates) or Greely Bowl (land
 two jumps). Use the ski controls above and finish before the deadline.
 Pause with Escape or the on-screen button. Each ending has its own local
-high score. The plaza and illustrations load on demand.
+high score.
+
+The game uses mapped ski courses with a fictional sunrise panorama. Its
+textures and station models load only after choosing **Pow Heist**. The
+cover image gets priority on slow connections. During play the game uses
+the existing WebGL renderer, batches the crowd by outfit and projects
+nearby shadows onto the snow. Race and Free ski retain the valley terrain
+and daylight lighting.
 
 The [terrain build notes](scripts/terrain/README.md) document the imagery, elevation
 sources and offline process. All map assets are served locally from `public/terrain`.

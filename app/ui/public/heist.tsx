@@ -3,6 +3,7 @@ import type { Texture, WebGLRenderer } from './terrain-three.ts'
 import { type Controls, type Grid } from './ski-course.ts'
 import { skiScene } from './ski-scene.ts'
 import { snowAudio } from './ski-audio.ts'
+import { morning, horizon, dress } from './heist-light.ts'
 import { plaza } from './heist-plaza.ts'
 import { chaseTime, clamp, getaway, limit, lineup, platform, type Deal } from './heist-story.ts'
 
@@ -40,9 +41,12 @@ const style = css({
     display: 'flex',
     gap: '7px',
   },
-  '& .poster.cabin': { '--art': 'url("/heist/mae.jpg")' },
+  '& .poster.cabin': {
+    '--art': 'image-set(url("/heist/mae.avif") type("image/avif"), url("/heist/mae.jpg") type("image/jpeg"))',
+  },
   '& .poster': {
-    '--art': 'url("/heist/dawn.jpg")',
+    '--art':
+      'image-set(url("/heist/dawn.avif") type("image/avif"), url("/heist/dawn.jpg") type("image/jpeg"))',
     height: '100%',
     overflowY: 'auto',
     display: 'flex',
@@ -92,15 +96,19 @@ const style = css({
   '& .micro': { fontSize: '10px', letterSpacing: '.035em', color: '#d4e4fd' },
   '&.active': {
     touchAction: 'none',
-    background: 'linear-gradient(180deg,#07112866,transparent 22%,transparent 68%,#07112877)',
+    background:
+      'radial-gradient(ellipse at center,transparent 48%,#07112870 116%),linear-gradient(180deg,#07112842,transparent 18%,transparent 74%,#050f2299)',
   },
   '& .status': {
     position: 'absolute',
     top: 'max(14px,env(safe-area-inset-top))',
     left: 'max(14px,env(safe-area-inset-left))',
-    padding: '12px 15px',
-    background: 'rgb(9 22 39 / .92)',
-    borderLeft: '4px solid var(--gold)',
+    padding: '14px 17px',
+    background: 'linear-gradient(103deg, #061323f5,#0a1526ce 72%,#0a152685)',
+    borderLeft: '3px solid var(--gold)',
+    borderRadius: '2px 10px 10px 2px',
+    boxShadow: '0 5px 22px #08152426',
+    textShadow: '0 1px 4px #031023',
     width: 'min(324px,52vw)',
   },
   '& .read': {
@@ -121,7 +129,7 @@ const style = css({
     transform: 'translateX(-50%)',
     textAlign: 'center',
     whiteSpace: 'pre-line',
-    background: 'rgb(9 22 39 / .9)',
+    background: 'rgb(9 22 39 / .82)',
     borderRadius: '5px',
     padding: '9px 13px',
     pointerEvents: 'none',
@@ -131,6 +139,27 @@ const style = css({
     width: 'max-content',
     maxWidth: '95%',
     fontSize: '11px',
+    background: 'transparent',
+    textShadow: '0 1px 4px #031023,0 1px 2px #031023',
+  },
+  '@media (min-width: 940px) and (pointer:fine)': {
+    '&.active .radio': {
+      left: '26px',
+      transform: 'none',
+      bottom: '36px',
+      textAlign: 'left',
+      maxWidth: '33vw',
+      background: 'linear-gradient(95deg,#031323ef,#0b152ace)',
+      borderLeft: '2px solid var(--gold)',
+    },
+    '&.active .tips': {
+      right: '26px',
+      left: 'auto',
+      transform: 'none',
+      bottom: '36px',
+      maxWidth: '33vw',
+      textAlign: 'right',
+    },
   },
   '& .radio': {
     bottom: '10%',
@@ -175,13 +204,17 @@ const style = css({
     '& .radio': {
       bottom: 'auto',
       top: 'max(166px, calc(env(safe-area-inset-top) + 156px))',
-      fontSize: '14px',
+      fontSize: '13px',
+      padding: '6px 10px',
+      textShadow: '0 2px 2px #071425',
+      background: 'rgb(9 22 39 / .68)',
     },
     '& .tips': {
       fontSize: '10px',
       bottom: 'max(9px,env(safe-area-inset-bottom))',
       maxWidth: 'min(42%, calc(86% - 170px))',
       padding: '6px',
+      background: 'rgb(9 22 39 / .76)',
     },
     '& .bar': { top: 'max(10px,env(safe-area-inset-top))', right: '10px' },
     '& .bar button': { fontSize: '12px', padding: '7px 10px' },
@@ -223,6 +256,7 @@ type Props = { renderer: WebGLRenderer; grid: Grid; valley: Texture; lite: boole
 type Phase = 'cover' | 'line' | 'deal' | 'ski' | 'fail' | 'end' | 'error'
 export function PowHeist(handle: Handle<Props>) {
   let { renderer, grid, valley, lite, leave } = handle.props
+  let art = morning()
   let host: HTMLDivElement,
     label: HTMLElement,
     clock: HTMLElement,
@@ -298,11 +332,14 @@ export function PowHeist(handle: Handle<Props>) {
     handle.update()
   }
   function start() {
-    dispose()
-    line = lineup()
+    art.fetchTextures()
+    if (stage !== 'cover') dispose()
     chase = undefined
     try {
-      base = plaza(renderer, line, lite)
+      if (!base) {
+        line = lineup()
+        base = plaza(renderer, line, lite, art)
+      }
       screen('line')
     } catch (err) {
       console.error(err)
@@ -314,7 +351,7 @@ export function PowHeist(handle: Handle<Props>) {
     deal = choice
     try {
       chase = getaway(grid, deal, line.player)
-      hill = skiScene(renderer, grid, valley, lite)
+      hill = skiScene(renderer, grid, valley, lite, { sky: horizon(art, false), ice: art.ice, dress })
       hill.weather(true)
       hill.select(chase.course)
       screen('ski')
@@ -390,7 +427,9 @@ export function PowHeist(handle: Handle<Props>) {
     let lineText = line.message
     if (base) {
       base.draw()
-      if (!lineText && player.time < 5) lineText = 'Mae · Gold passes cool you down. Red circles burn.'
+      if (!lineText && player.time < 5)
+        lineText =
+          player.time < 2.6 ? 'Mae · Gold passes cool you down.' : 'Mae · Stay out of the red circles.'
       else if (!lineText && player.y > 22 && player.y < 28)
         lineText = 'Mae · The guy in gold skis in jeans. Hurry.'
     } else if (hill && chase) {
@@ -431,6 +470,30 @@ export function PowHeist(handle: Handle<Props>) {
   handle.queueTask(() => {
     if (signal.aborted) return
     host.focus({ preventScroll: true })
+    // Prioritize the visible illustration over background textures on 4G.
+    // Start also releases the requests if someone skips the introduction.
+    let cover = new Image()
+    cover.fetchPriority = 'high'
+    cover.onload = cover.onerror = art.fetchTextures
+    cover.src = '/heist/dawn.avif'
+    signal.addEventListener('abort', () => {
+      cover.onload = cover.onerror = null
+    })
+    // After explicit game launch, use idle time on the title to prepare
+    // the first scene. No render loop or game clock until the player starts.
+    if ('requestIdleCallback' in window) {
+      let idle = window.requestIdleCallback(() => {
+        if (signal.aborted || stage !== 'cover' || document.hidden || base) return
+        try {
+          base = plaza(renderer, line, lite, art)
+          base.compile()
+        } catch {
+          // Retry through the visible error/retry path on Start.
+          dispose()
+        }
+      })
+      signal.addEventListener('abort', () => window.cancelIdleCallback(idle))
+    }
     let observer = new ResizeObserver(resize)
     observer.observe(host)
     host.addEventListener(
@@ -519,6 +582,7 @@ export function PowHeist(handle: Handle<Props>) {
     )
     signal.addEventListener('abort', () => {
       dispose()
+      art.dispose()
       observer.disconnect()
       void sound?.dispose()
     })

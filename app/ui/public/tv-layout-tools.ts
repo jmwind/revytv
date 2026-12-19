@@ -1,4 +1,4 @@
-import { clamp, fitBox, type Box, type Layer } from './tv-layout.ts'
+import { clamp, fitBox, type Box, type Layer, type Layout } from './tv-layout.ts'
 
 // Snap edges and centres to the screen and to visible neighbours. The tolerance
 // stays five pointer pixels regardless of how much the TV has been scaled.
@@ -53,4 +53,83 @@ export function nudge(layer: Layer, key: string, step: number): Box {
   let dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
   let dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
   return fitBox({ ...layer, x: layer.x + dx, y: layer.y + dy }, layer.id)
+}
+
+// [left, top, width, height] in screen percentages. Omitted cameras and
+// tickers retain a usable box so the Layers panel can turn them back on.
+type Frame = [number, number, number, number]
+
+interface Composition {
+  name: string
+  cameras: Record<string, Frame>
+  summary: Frame
+  weather: Frame
+  ticker?: Frame
+  periods: number
+  rows?: number
+  compact?: boolean
+  fade?: boolean
+}
+
+const bottom: Frame = [0, 93, 100, 7]
+const compositions: Composition[] = [
+  {
+    name: 'Cinema', cameras: {},
+    summary: [19, 20, 62, 44], weather: [0, 81, 100, 19],
+    periods: 5, compact: true, fade: true,
+  },
+  {
+    name: 'Twin peaks', cameras: { kpmc: [2, 4, 27, 27], ripper: [71, 4, 27, 27] },
+    summary: [28, 33, 44, 31], weather: [12, 67, 76, 23], ticker: bottom,
+    periods: 6,
+  },
+  {
+    name: 'Skyline', cameras: {
+      gnorm: [1, 2, 23.7, 24], kpmc: [25.7, 2, 23.7, 24],
+      ripper: [50.4, 2, 23.7, 24], pvwk: [75.1, 2, 23.7, 24],
+    },
+    summary: [29, 29, 42, 31], weather: [0, 63, 100, 30], ticker: bottom,
+    periods: 8, fade: true,
+  },
+  {
+    name: 'Gnorm', cameras: { gnorm: [2, 4, 42, 42], kpmc: [2, 48, 20, 20], pvwk: [24, 48, 20, 20] },
+    summary: [49, 15, 46, 39], weather: [2, 71, 96, 26],
+    periods: 8,
+  },
+  {
+    name: 'Side stack', cameras: { kpmc: [73, 2, 25, 25], ripper: [73, 29, 25, 25], pvwk: [73, 56, 25, 25] },
+    summary: [10, 16, 53, 32], weather: [2, 56, 69, 25], ticker: [0, 85, 100, 15],
+    periods: 5, compact: true,
+  },
+  {
+    name: 'Forecast', cameras: { gnorm: [3, 11, 23, 23] },
+    summary: [31, 10, 43, 25], weather: [3, 38, 94, 59], ticker: [0, 0, 100, 8],
+    periods: 8, rows: 2,
+  },
+  {
+    name: 'Camera wall', cameras: {
+      gnorm: [1, 2, 35, 44], kpmc: [37, 2, 35, 44],
+      ripper: [1, 47, 35, 44], pvwk: [37, 47, 35, 44],
+    },
+    summary: [73, 3, 26, 21], weather: [73, 26, 26, 65], ticker: bottom,
+    periods: 6, rows: 3, compact: true,
+  },
+]
+
+export function layoutPresets(defaults: Layout) {
+  let presets = compositions.map(({ name, cameras, summary, weather, ticker, periods, rows, compact, fade }) => {
+    let boxes: Record<string, Frame | undefined> = { ...cameras, summary, forecast: weather, ticker }
+    let layers = defaults.layers.map(layer => {
+      let frame = boxes[layer.id]
+      if (!frame) return { ...layer, visible: false }
+      let [x, y, w, h] = frame
+      return { ...layer, x, y, w, h }
+    })
+    let forecast: Layout['forecast'] = {
+      ...defaults.forecast, periods, rows: rows ?? 1, style: fade ? 'Fade' : 'Panel',
+      trends: !compact, freezing: !compact, quote: !compact,
+    }
+    return { name, layout: { ...defaults, layers, forecast } }
+  })
+  return [{ name: 'Classic', layout: defaults }, ...presets]
 }

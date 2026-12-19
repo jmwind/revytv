@@ -25,8 +25,16 @@ Free, no accounts.
 
 ## TV layout
 
-On a large screen, open the top-right TV menu and choose **Edit TV layout**. The video keeps
-playing. Click a webcam, forecast or ticker on the screen, or select it under **Layers**.
+On a large screen, open the top-right TV menu and choose **Edit TV layout**. Pick one of
+eight **Layouts** to try it over the playing video. A preset changes the layer arrangement
+and forecast style, keeping your ticker readings, speed and shading. Undo restores the
+previous draft in one step.
+
+With a remote that sends keyboard events, press OK or Enter to open the TV menu, then
+again to edit. Browse with the arrow keys and press OK to try a layout. Press Up from the
+first row or Down from the last row to focus **Save layout**, then OK to save.
+
+To fine-tune a layout, click a webcam, forecast or ticker on the screen, or select it under **Layers**.
 The conditions-only display also has a movable mountain summary. Use the eye buttons to hide
 and restore layers. **Front** brings a layer above overlapping ones.
 

@@ -248,6 +248,25 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
     }
     handle.update()
 
+    // Remotes commonly send Enter and arrow keys without a pointer or Tab.
+    document.addEventListener('keydown', event => {
+      if (handle.props.editing || !menuEl || !menuEl.offsetWidth) return
+      if (event.target === document.body && event.key === 'Enter') {
+        event.preventDefault()
+        menuEl.querySelector('button')?.click()
+      } else if (menuOpen && event.key === 'Escape') {
+        menuOpen = false
+        handle.update()
+        menuEl.querySelector('button')?.focus()
+      } else if (menuOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault()
+        let items = Array.from(menuEl.querySelectorAll<HTMLElement>('.list button, .list a'))
+        let index = items.findIndex(item => item === document.activeElement)
+        let step = event.key === 'ArrowDown' ? 1 : -1
+        items[(index + step + items.length) % items.length]?.focus()
+      }
+    }, { signal: handle.signal })
+
     document.addEventListener(
       'click',
       (event) => {
@@ -281,6 +300,7 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
             event.stopPropagation()
             menuOpen = !menuOpen
             handle.update()
+            if (menuOpen && !event.detail) handle.queueTask(() => menuEl?.querySelector<HTMLButtonElement>('.list button')?.focus())
           })}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">

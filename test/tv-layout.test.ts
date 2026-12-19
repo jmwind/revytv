@@ -7,13 +7,46 @@ import { TvBoard } from '../app/ui/public/tv-board.tsx'
 import {
   defaultLayout, fitBox, LAYOUT_KEY, readLayout, saveLayout, updateLayer,
 } from '../app/ui/public/tv-layout.ts'
-import { dragBox, fitStage, nudge } from '../app/ui/public/tv-layout-tools.ts'
+import { dragBox, fitStage, layoutPresets, nudge } from '../app/ui/public/tv-layout-tools.ts'
 import { WEBCAMS } from '../app/ui/public/webcams.tsx'
 
 const defaults = defaultLayout(WEBCAMS, false)
 const cam = { ...defaults.layers[1]!, x: 10, y: 20, w: 25, h: 25 }
 
 describe('TV layout', () => {
+  it('offers eight distinct arrangements and keeps hidden layers available for editing', () => {
+    for (let summer of [false, true]) {
+      let original = defaultLayout(WEBCAMS, summer)
+      let presets = layoutPresets(original)
+      assert.equal(presets.length, 8)
+      assert.equal(new Set(presets.map(p => p.name)).size, 8)
+      assert.equal(presets[0]?.layout, original)
+      let arrangements = new Set<string>()
+      for (let { layout } of presets) {
+        assert.deepEqual(layout.layers.map(l => l.id), original.layers.map(l => l.id))
+        let visible = layout.layers.filter(l => l.visible && l.id !== 'summary' && (!summer || l.id !== 'ticker'))
+        arrangements.add(JSON.stringify(visible))
+        assert.ok(visible.some(l => l.id === 'forecast'))
+        for (let { id, x, y, w, h } of layout.layers) {
+          let box = { x, y, w, h }
+          assert.deepEqual(fitBox(box, id), box)
+        }
+      }
+      assert.equal(arrangements.size, 8)
+    }
+  })
+
+  it('keeps the new presets clear of overlaps even with the mountain summary', () => {
+    for (let { layout } of layoutPresets(defaults).slice(1)) {
+      let visible = layout.layers.filter(l => l.visible)
+      for (let [i, a] of visible.entries()) {
+        for (let b of visible.slice(i + 1)) {
+          assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)
+        }
+      }
+    }
+  })
+
   it('offers editing on both screens and defers camera requests until local preferences are known', async () => {
     for (let conditions of [false, true]) {
       let html = await renderToString(jsx(TvBoard, {

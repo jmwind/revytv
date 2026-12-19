@@ -3,7 +3,7 @@ import { on, ref, type Handle } from 'remix/component'
 import { Snowflake } from './icons.tsx'
 import { boxStyle, saveLayout, TICKER_FIELDS, updateLayer, type Box, type Layer, type Layout } from './tv-layout.ts'
 import { editorStyle } from './tv-layout-style.ts'
-import { dragBox, fitStage, nudge } from './tv-layout-tools.ts'
+import { dragBox, fitStage, layoutPresets, nudge } from './tv-layout-tools.ts'
 
 interface Props {
   stage: HTMLDivElement
@@ -46,6 +46,10 @@ export function LayoutEditor(handle: Handle<Props>) {
   let labels = { ...names, ...Object.fromEntries(cams.map(c => [c.id, c.name])) }
   let selected = handle.props.layers.find(l => l.visible && l.id !== 'summary')?.id ?? 'forecast'
   let draft = handle.props.layout
+  let presets = layoutPresets(handle.props.defaults)
+  let browsing = true
+  let saveButton: HTMLButtonElement
+  let backButton: HTMLButtonElement
   let past: Layout[] = []
   let future: Layout[] = []
   let preview = false
@@ -73,7 +77,11 @@ export function LayoutEditor(handle: Handle<Props>) {
   function setPreview(value: boolean) {
     preview = value
     handle.update()
-    handle.queueTask(fit)
+    handle.queueTask(() => {
+      fit()
+      if (preview) backButton.focus()
+      else if (browsing) focusPreset()
+    })
   }
 
   function apply(next: Layout) {
@@ -112,7 +120,15 @@ export function LayoutEditor(handle: Handle<Props>) {
     handle.props.close(true)
   }
 
+  function showLayouts(value: boolean) {
+    browsing = value
+    panel.scrollTop = 0
+    handle.update()
+    if (value) handle.queueTask(focusPreset)
+  }
+
   function select(id: string) {
+    browsing = false
     selected = id
     panel.scrollTop = 0
     handle.update()
@@ -167,6 +183,32 @@ export function LayoutEditor(handle: Handle<Props>) {
     } else if (box !== start) edit(updateLayer(draft, start.id, box))
   }
 
+  function focusPreset() {
+    let button = panel.querySelector<HTMLButtonElement>('.preset[aria-pressed="true"]') ??
+      panel.querySelector<HTMLButtonElement>('.preset')
+    button?.focus()
+  }
+
+  // Keep remote navigation separate from arrow-key nudging in the layer editor.
+  function browse(key: string, target: EventTarget | null) {
+    let buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>('.preset'))
+    let index = buttons.findIndex(button => button === target)
+    if (index < 0) {
+      let header = target instanceof HTMLElement ? target.closest('header') : null
+      if (header && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+        let actions = Array.from(header.querySelectorAll<HTMLButtonElement>('button:enabled'))
+        let offset = key === 'ArrowRight' ? 1 : -1
+        let index = actions.findIndex(button => button === target)
+        actions[(index + offset + actions.length) % actions.length]?.focus()
+      } else focusPreset()
+      return
+    }
+    let step = key === 'ArrowDown' ? 2 : key === 'ArrowUp' ? -2 : key === 'ArrowRight' ? 1 : -1
+    let next = buttons[index + step]
+    if (next) next.focus()
+    else saveButton.focus()
+  }
+
   function keydown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       if (drag) finish(true)
@@ -179,6 +221,11 @@ export function LayoutEditor(handle: Handle<Props>) {
       event.preventDefault()
       travel(event.shiftKey)
     }
+    if (browsing && event.key.startsWith('Arrow')) {
+      event.preventDefault()
+      browse(event.key, event.target)
+      return
+    }
     let layer = draft.layers.find(l => l.id === selected)!
     if (layer.visible && event.key.startsWith('Arrow')) {
       event.preventDefault()
@@ -190,6 +237,7 @@ export function LayoutEditor(handle: Handle<Props>) {
     let observer = new ResizeObserver(fit)
     observer.observe(area)
     fit()
+    focusPreset()
     window.addEventListener('keydown', keydown, { signal: handle.signal })
     handle.signal.addEventListener('abort', () => {
       observer.disconnect()
@@ -278,6 +326,40 @@ export function LayoutEditor(handle: Handle<Props>) {
     )
   }
 
+  function gallery() {
+    let current = JSON.stringify([draft.layers, draft.forecast])
+    let active = presets.find(({ layout }) => JSON.stringify([layout.layers, layout.forecast]) === current)
+    return (
+      <section class="gallery">
+        <h2>Choose a layout <span>{active?.name ?? 'Custom'}</span></h2>
+        <div class="presets">
+          {presets.map(({ name, layout }) => (
+            <button class="preset" key={name} aria-pressed={name === active?.name}
+              mix={on('click', () => {
+                if (name === active?.name) return
+                edit({ ...layout, ticker: draft.ticker })
+                selected = layout.layers.find(l => l.visible && l.id !== 'summary')!.id
+              })}>
+              <span class="mini" aria-hidden="true">
+                {layout.layers.filter(l => l.visible && handle.props.layers.some(layer => layer.id === l.id)).map(l => (
+                  <span key={l.id} class={names[l.id] ? l.id : 'camera'} style={boxStyle(l)} />
+                ))}
+              </span>
+              <span class="preset-name">{name}{name === active?.name ? icon('save') : null}</span>
+            </button>
+          ))}
+        </div>
+        <div class="legend">
+          <span><i />Webcams</span>
+          <span><i class="forecast" />Forecast</span>
+          {!summer ? <span><i class="ticker" />Ticker</span> : null}
+          {handle.props.layers.some(l => l.id === 'summary') ? <span><i class="summary" />Summary</span> : null}
+        </div>
+        <p>Select a layer on the screen to fine-tune it.</p>
+      </section>
+    )
+  }
+
   return () => {
     let { layers, defaults, close } = handle.props
     let current = draft.layers.find(l => l.id === selected)!
@@ -295,19 +377,19 @@ export function LayoutEditor(handle: Handle<Props>) {
             <button class="push" mix={on('click', () => setPreview(true))}>{icon('preview')} Preview</button>
             <i />
             <button mix={on('click', () => close(false))}>Cancel</button>
-            <button class="primary" mix={on('click', save)}>{icon('save')} Save layout</button>
+            <button class="primary" mix={[ref(node => { saveButton = node }), on('click', save)]}>{icon('save')} Save layout</button>
           </header>
           <div class="area" mix={ref(node => { area = node })} />
-          <div class="canvas" mix={ref(node => { canvas = node })}>
+          <div class={browsing ? 'canvas browsing' : 'canvas'} mix={ref(node => { canvas = node })}>
             {layers.map(layer => layer.visible ? (
-              <div key={layer.id} data-target={layer.id} class={'target' + (layer.id === selected ? ' current' : '')}
+              <div key={layer.id} data-target={layer.id} class={'target' + (!browsing && layer.id === selected ? ' current' : '')}
                 mix={[
                   on('pointerdown', event => down(event, layer, event.currentTarget)),
                   on('pointermove', event => move(event)),
                   on('pointerup', event => { if (event.pointerId === drag?.pointer) finish(false) }),
                   on('lostpointercapture', event => { if (event.pointerId === drag?.pointer) finish(true) }),
                 ]} style={boxStyle(layer)}>
-                {layer.id === selected ? (
+                {!browsing && layer.id === selected ? (
                   <>
                     <span class="tag" style={layer.x > 70 ? { right: 0, left: 'auto' } : {}}>{labels[selected]}</span>
                     {['nw', 'ne', 'sw', 'se'].map(grip => (
@@ -323,7 +405,9 @@ export function LayoutEditor(handle: Handle<Props>) {
             <div class="guide vertical" /><div class="guide horizontal" />
           </div>
           <div class="foot">
-            {error ? <span role="alert">{error}</span> : (
+            {error ? <span role="alert">{error}</span> : browsing ? (
+              <span>Arrows to browse · OK to apply · Up from the first row to save</span>
+            ) : (
               <>
                 <span>Drag to move · Pull a corner to resize</span>
                 <span class="key-tip">Arrow keys to nudge</span>
@@ -332,71 +416,83 @@ export function LayoutEditor(handle: Handle<Props>) {
             <output mix={ref(node => { size = node })} />
           </div>
           <aside aria-label="Layout properties" mix={ref(node => { panel = node })}>
-            <section>
-              <h2>Layers <span>{layers.filter(l => l.visible).length} visible</span></h2>
-              {layers.map(l => (
-                <div key={l.id} class={'row layer' + (selected === l.id ? ' selected' : '') + (l.visible ? '' : ' muted')}>
-                  <button class="pick" aria-pressed={l.id === selected} mix={on('click', () => select(l.id))}>
-                    {icon(l.id === 'ticker' || l.id === 'summary' || l.id === 'forecast' ? l.id : 'camera')}
-                    <span>{labels[l.id]}</span>
-                  </button>
-                  <button class="square" aria-label={(l.visible ? 'Hide ' : 'Show ') + labels[l.id]}
-                    mix={on('click', () => edit(updateLayer(draft, l.id, { visible: !l.visible })))}>
-                    {icon(l.visible ? 'visible' : 'hidden')}
-                  </button>
-                </div>
-              ))}
-            </section>
-            <section key={selected}>
-              <h3>{labels[selected]}</h3>
-              <span class="caption">Position & size <span>% of screen</span></span>
-              <div class="dims">
-                {(Object.keys(dimensions) as (keyof Box)[]).map(key => (
-                  <label key={key}>
-                    {key.toUpperCase()}
-                    <input name={key} type="number" aria-label={dimensions[key]} step="0.1" min="0" max="100"
-                      value={field?.key === key ? field.value : current[key]}
-                      mix={[
-                        on('input', event => {
-                          field = { key, value: event.currentTarget.value }
-                          handle.update()
-                        }),
-                        on('keydown', event => { if (event.key === 'Enter') event.currentTarget.blur() }),
-                        on('blur', event => {
-                          field = undefined
-                          let value = event.currentTarget.valueAsNumber
-                          if (Number.isFinite(value) && current[key] !== value) patch({ [key]: value })
-                          else handle.update()
-                        }),
-                      ]} />%
-                  </label>
-                ))}
-              </div>
-              <div class="group">
-                <button mix={on('click', () => patch({ x: (100 - current.w) / 2, y: (100 - current.h) / 2 }))}>Center</button>
-                <button title="Bring to front" mix={on('click', () => edit({ ...draft, layers: [...draft.layers.filter(l => l !== current), current] }))}>{icon('front')} Front</button>
-                <button title="Reset position and size" mix={on('click', () => {
-                  let { x, y, w, h } = defaults.layers.find(l => l.id === selected)!
-                  patch({ x, y, w, h })
-                })}>{icon('reset')} Reset</button>
-              </div>
-              {!current.visible ? <button class="show primary" mix={on('click', () => patch({ visible: true }))}>Show layer</button> : null}
-            </section>
-            <section>
-              <h2>Appearance</h2>
-              {range('Opacity', current.opacity, 10, 100, '%', opacity => updateLayer(draft, selected, { opacity }))}
-              {camera ? (
-                <>
-                  {range('Corners', current.radius, 0, 48, ' px', radius => updateLayer(draft, selected, { radius }))}
-                  <div class="show">{check('Camera name', current.label, label => patch({ label }))}</div>
-                </>
-              ) : null}
-              {selected === 'forecast' ? forecastOptions() : null}
-              {selected === 'ticker' ? tickerOptions() : null}
-            </section>
+            <div class="switcher" role="group" aria-label="Layout tools">
+              <button aria-pressed={browsing} mix={on('click', () => showLayouts(true))}>Layouts</button>
+              <button aria-pressed={!browsing} mix={on('click', () => showLayouts(false))}>Layers</button>
+            </div>
+            {browsing ? gallery() : (
+              <>
+                <section>
+                  <h2>Layers <span>{layers.filter(l => l.visible).length} visible</span></h2>
+                  {layers.map(l => (
+                    <div key={l.id} class={'row layer' + (selected === l.id ? ' selected' : '') + (l.visible ? '' : ' muted')}>
+                      <button class="pick" aria-pressed={l.id === selected} mix={on('click', () => select(l.id))}>
+                        {icon(l.id === 'ticker' || l.id === 'summary' || l.id === 'forecast' ? l.id : 'camera')}
+                        <span>{labels[l.id]}</span>
+                      </button>
+                      <button class="square" aria-label={(l.visible ? 'Hide ' : 'Show ') + labels[l.id]}
+                        mix={on('click', () => edit(updateLayer(draft, l.id, { visible: !l.visible })))}>
+                        {icon(l.visible ? 'visible' : 'hidden')}
+                      </button>
+                    </div>
+                  ))}
+                </section>
+                <section key={selected}>
+                  <h3>{labels[selected]}</h3>
+                  <span class="caption">Position & size <span>% of screen</span></span>
+                  <div class="dims">
+                    {(Object.keys(dimensions) as (keyof Box)[]).map(key => (
+                      <label key={key}>
+                        {key.toUpperCase()}
+                        <input name={key} type="number" aria-label={dimensions[key]} step="0.1" min="0" max="100"
+                          value={field?.key === key ? field.value : current[key]}
+                          mix={[
+                            on('input', event => {
+                              field = { key, value: event.currentTarget.value }
+                              handle.update()
+                            }),
+                            on('keydown', event => { if (event.key === 'Enter') event.currentTarget.blur() }),
+                            on('blur', event => {
+                              field = undefined
+                              let value = event.currentTarget.valueAsNumber
+                              if (Number.isFinite(value) && current[key] !== value) patch({ [key]: value })
+                              else handle.update()
+                            }),
+                          ]} />%
+                      </label>
+                    ))}
+                  </div>
+                  <div class="group">
+                    <button mix={on('click', () => patch({ x: (100 - current.w) / 2, y: (100 - current.h) / 2 }))}>Center</button>
+                    <button title="Bring to front" mix={on('click', () => edit({ ...draft, layers: [...draft.layers.filter(l => l !== current), current] }))}>{icon('front')} Front</button>
+                    <button title="Reset position and size" mix={on('click', () => {
+                      let { x, y, w, h } = defaults.layers.find(l => l.id === selected)!
+                      patch({ x, y, w, h })
+                    })}>{icon('reset')} Reset</button>
+                  </div>
+                  {!current.visible ? <button class="show primary" mix={on('click', () => patch({ visible: true }))}>Show layer</button> : null}
+                </section>
+                <section>
+                  <h2>Appearance</h2>
+                  {range('Opacity', current.opacity, 10, 100, '%', opacity => updateLayer(draft, selected, { opacity }))}
+                  {camera ? (
+                    <>
+                      {range('Corners', current.radius, 0, 48, ' px', radius => updateLayer(draft, selected, { radius }))}
+                      <div class="show">{check('Camera name', current.label, label => patch({ label }))}</div>
+                    </>
+                  ) : null}
+                  {selected === 'forecast' ? forecastOptions() : null}
+                  {selected === 'ticker' ? tickerOptions() : null}
+                </section>
+              </>
+            )}
           </aside>
         </div>
-        {preview ? <button class="back" mix={on('click', () => setPreview(false))}>Back to editing</button> : null}
+        {preview ? (
+          <button class="back" mix={[ref(node => { backButton = node }), on('click', () => setPreview(false))]}>
+            Back to editing
+          </button>
+        ) : null}
       </div>
     )
   }

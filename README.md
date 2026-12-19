@@ -30,12 +30,20 @@ to play Gnorm, or enlarge any camera and open its replay. Scrub to a capture
 time in Revelstoke. The camera's own clock may show an older image. The player
 loads on demand, plays once and starts paused with reduced motion enabled.
 
-The [snapshot workflow](.github/workflows/webcams.yml) posts to
-`/api/webcams/capture` every ten minutes, including when nobody visits.
-Only the first request in each UTC interval can fetch the four fixed feeds.
-[GitHub schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
-can run late or skip intervals and pause after 60 days of repository inactivity.
-Missing images leave gaps. There is no backfill.
+[Vercel Schedules](vercel.json) sends a planning job to the
+`webcam-snapshots` queue at minutes 01, 21 and 41 of each hour. The
+[consumer](api/webcam-schedule.ts) queues captures through the next hour.
+This overlap absorbs late starts. Each capture targets a ten-minute UTC
+boundary and posts to `https://truflake.com/api/webcams/capture`. The
+queue deduplicates overlapping jobs and Redis allows only one fetch per
+camera per interval, even across deployments. Late jobs can't backfill
+a missed interval.
+
+Check the schedule and queue in the Vercel dashboard. To verify writes,
+compare consecutive `time` values (Unix milliseconds) from
+[`/api/webcams?camera=gnorm`](https://truflake.com/api/webcams?camera=gnorm).
+The other camera IDs are `ripper`, `kpmc` and `pvwk`. A healthy sequence has
+one frame in each ten-minute interval. An unavailable camera leaves a gap.
 
 Vercel uses the existing Redis connection. Each 640px WebP and its index expire
 24 hours after the interval starts, keeping at most 144 images per camera.

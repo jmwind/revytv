@@ -8,7 +8,6 @@ import { Nav } from '../ui/nav.tsx'
 import { Snowflake } from '../ui/public/icons.tsx'
 import { TvBoard, tickerItems } from '../ui/public/tv-board.tsx'
 import { TvEditor } from '../ui/public/tv-editor.tsx'
-import { TvPlayer } from '../ui/public/tv-player.tsx'
 import { WEBCAMS } from '../ui/public/webcams.tsx'
 import type { Loaded } from './controller.tsx'
 import { Document, type Shell } from './document.tsx'
@@ -88,8 +87,9 @@ export function TvPage(handle: Handle<TvPageProps>) {
     return (
       <Document shell={shell} path="/tv" title="TV mode · Truflake" bodyClass="tv" description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
         <main mix={style} aria-label="TV mode">
-          <TvPlayer editHref={query + 'edit'} conditions={conditions} switchHref={conditions ? tvHref : query + 'conditions'} />
           <TvBoard
+            editHref={query + 'edit'}
+            switchHref={conditions ? tvHref : query + 'conditions'}
             conditions={conditions}
             summer={summer}
             forecast={

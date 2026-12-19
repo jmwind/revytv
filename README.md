@@ -23,6 +23,23 @@ Free, no accounts.
 - `/about` — the origin story
 - JSON: `/api/snow-report`, `/api/historical`, `/api/historical?raw`, `/api/calendar-data?year=`, `/api/summer-forecast`
 
+## TV layout
+
+On a large screen, open the top-right TV menu and choose **Edit TV layout**. The video keeps
+playing. Click a webcam, forecast or ticker on the screen, or select it under **Layers**.
+The conditions-only display also has a movable mountain summary. Use the eye buttons to hide
+and restore layers. **Front** brings a layer above overlapping ones.
+
+Drag to move, pull any corner to resize, or enter screen percentages in the side panel.
+Arrow keys nudge the selection and Shift increases the step. Choose the forecast rows,
+periods and details or select which winter readings scroll past. **Preview** shows the
+full-size display. Escape leaves preview or cancels editing. Undo and redo work with the
+toolbar or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+
+**Save layout** writes one layout to this browser's local storage, shared by regular and
+conditions-only TV mode. The playlist is separate. To start over, choose **Reset layout**
+and save. Cancel discards all edits since opening the editor.
+
 ## Running locally
 
 Node 24.3 or newer (`nvm use` reads `.nvmrc`).

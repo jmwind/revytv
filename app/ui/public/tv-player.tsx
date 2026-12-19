@@ -1,10 +1,19 @@
-import { clientEntry, css, on, ref } from 'remix/component'
+import { css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { SnowLoader } from './icons.tsx'
 import { readPlaylist, SKI_FILMS } from './tv-playlist.ts'
 
-const TICKER_KEY = 'truflake-tv-ticker'
+interface PlayerProps {
+  editHref: string
+  switchHref: string
+  conditions: boolean
+  summer: boolean
+  editing: boolean
+  showTicker: boolean
+  toggleTicker: () => void
+  editLayout: () => void
+}
 
 interface YTPlayer {
   mute(): void
@@ -123,7 +132,7 @@ const style = css({
   '& .list .group': { padding: '6px 10px 2px', fontSize: '11px', color: 'var(--ink-2)', textTransform: 'uppercase', letterSpacing: '0.06em' },
 })
 
-export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: Handle<{ editHref: string; conditions: boolean; switchHref: string }>) {
+export function TvPlayer(handle: Handle<PlayerProps>) {
   let player: YTPlayer | null = null
   let { conditions, editHref, switchHref } = handle.props
   let playlist = SKI_FILMS
@@ -131,7 +140,6 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
   let failures = 0
   let ready = false
   let menuOpen = false
-  let tickerHidden = false
   let frame: HTMLDivElement | undefined
   let startup: 'loading' | 'playing' | 'failed' = 'loading'
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -209,10 +217,6 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
     })
   }
 
-  let applyTicker = () => {
-    document.body.dataset.ticker = tickerHidden ? 'hidden' : 'show'
-  }
-
   function startPlayer() {
     timer = setTimeout(() => ready ? skipUnavailable() : finishStartup('failed'), 45_000)
 
@@ -232,10 +236,6 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
 
   handle.queueTask(() => {
     if (handle.signal.aborted) return
-    try {
-      tickerHidden = localStorage.getItem(TICKER_KEY) === 'hidden'
-    } catch {}
-    applyTicker()
     if (!conditions) {
       playlist = readPlaylist()
       let small = matchMedia('(max-width: 820px), (max-height: 480px)')
@@ -272,7 +272,7 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
             : <SnowLoader label="Loading mountain TV…" />}
         </div>
       ) : null}
-      <div class="menu" data-open={menuOpen ? '' : undefined} mix={ref((node) => (menuEl = node))}>
+      <div class="menu" hidden={handle.props.editing} data-open={menuOpen ? '' : undefined} mix={ref((node) => (menuEl = node))}>
         <button
           type="button"
           aria-label="TV menu"
@@ -288,6 +288,16 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
           </svg>
         </button>
         <div class="list" role="menu">
+          <button type="button" role="menuitem" mix={on('click', () => {
+            menuOpen = false
+            handle.update()
+            handle.props.editLayout()
+          })}>
+            <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" fill="none" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 15h18M14 4v11" />
+            </svg>
+            Edit TV layout
+          </button>
           <a href={switchHref} role="menuitem">{conditions ? 'Play YouTube videos' : 'Conditions only · no YouTube'}</a>
           {!conditions ? <a href={editHref} role="menuitem">Edit playlist</a> : null}
           {!conditions ? <div class="group">Play video</div> : null}
@@ -302,22 +312,13 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
             </button>
           ))}
           <hr />
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={!tickerHidden}
-            mix={on('click', () => {
-              tickerHidden = !tickerHidden
-              try {
-                localStorage.setItem(TICKER_KEY, tickerHidden ? 'hidden' : 'show')
-              } catch {}
-              applyTicker()
-              handle.update()
-            })}
-          >
-            <span class="n">{tickerHidden ? '' : '✓'}</span>
-            Show ticker
-          </button>
+          {!handle.props.summer ? (
+            <button type="button" role="menuitemcheckbox" aria-checked={handle.props.showTicker}
+              mix={on('click', () => handle.props.toggleTicker())}>
+              <span class="n">{handle.props.showTicker ? '✓' : ''}</span>
+              Show ticker
+            </button>
+          ) : null}
           <a href="/" role="menuitem">
             <span class="n">↩</span>
             Back to the dashboard
@@ -326,4 +327,4 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
       </div>
     </div>
   )
-})
+}

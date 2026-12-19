@@ -80,12 +80,17 @@ Nov 1 to Apr 20 axis so they register.
 ## Motion
 
 150–300ms, `cubic-bezier(0.16, 1, 0.3, 1)`. Only state changes animate: hover fills, image
-fade-in when loaded, ticker scroll on TV (60s linear), summer quotes cross-fade. Reduced motion
+fade-in when loaded, ticker scroll on TV (60s by default), summer quotes cross-fade. Reduced motion
 collapses every transition. Loads over 400ms show the blue snowflake filling with a gentle
 wave. Reduced motion keeps the logo still.
 
 ## TV mode
 
-Experience surface over full-bleed video: white text with a 1px text shadow on a bottom
-gradient scrim, cameras in two side columns, forecast centred, ticker as a 40px dark band.
-Sizes use `clamp()` against viewport width so a 4K living-room TV and a 1080p one both read.
+TV mode starts with four cameras in two side columns over full-bleed video. White type
+sits over a bottom gradient, with a centred forecast above a dark ticker. Each layer uses
+screen percentages for position and dimensions. Type and icons scale with their container.
+
+The layout editor scales the live screen to fit beside a properties panel. Its video,
+camera images, ticker and forecast stay mounted. A cobalt outline and four corner handles
+mark the selected layer. Guides show alignment with neighbouring layers and the screen.
+Full-size preview hides the editor controls except for the return button.

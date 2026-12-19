@@ -1,10 +1,12 @@
-import { clientEntry, css, on } from 'remix/component'
+import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { Arrow, Snowflake, WeatherIcon, summerKind, weatherKind } from './icons.tsx'
 import type { ForecastDayLite } from './forecast-strip.tsx'
 import { freezingShort, trendOf } from './format.ts'
 import { Sparkline } from './sparkline.tsx'
+import { boxStyle, defaultLayout, readLayout, saveLayout, updateLayer, type Layer } from './tv-layout.ts'
+import { TvPlayer } from './tv-player.tsx'
 import { bustCache } from './webcams.tsx'
 
 export interface SummerDayLite {
@@ -20,6 +22,8 @@ export interface TickerItem {
 }
 
 export interface TvBoardProps {
+  editHref: string
+  switchHref: string
   conditions: boolean
   summer: boolean
   forecast: ForecastDayLite[]
@@ -65,123 +69,85 @@ const SUMMER_QUOTES = [
 ]
 
 const style = css({
-  position: 'absolute',
-  inset: 0,
-  pointerEvents: 'none',
-  color: '#fff',
-  textShadow: '0 1px 3px rgb(0 0 0 / 0.7)',
+  position: 'absolute', inset: 0,
   '@media (max-width: 820px), (max-height: 480px)': { display: 'none' },
-  '& .conditions': {
-    position: 'absolute', inset: '0 0 23vh', display: 'flex', flexDirection: 'column',
-    justifyContent: 'center', alignItems: 'center', gap: '3vh',
+  '&[data-editing]': {
+    background: 'radial-gradient(rgb(255 255 255 / 0.11) 1px, transparent 1px), color-mix(in srgb, var(--route-on-dark) 12%, black)',
+    backgroundSize: '18px 18px',
+  },
+  '& .tv-stage': {
+    position: 'absolute', inset: 0, overflow: 'hidden', transformOrigin: 'top left',
+    background: 'var(--paper)', color: '#fff',
+  },
+  '& .tv-stage[data-conditions]::after': {
+    content: '""', position: 'absolute', inset: 0, pointerEvents: 'none',
     background: 'radial-gradient(ellipse at center, color-mix(in srgb, var(--route-on-dark) 20%, transparent), transparent 70%)',
   },
+  '& [data-layer]': {
+    position: 'absolute', pointerEvents: 'none', containerType: 'size', margin: 0,
+    textShadow: '0 1px 3px rgb(0 0 0 / 0.7)',
+  },
+  '& .conditions': {
+    display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '10%',
+  },
   '& .conditions h1': {
-    display: 'flex', alignItems: 'center', gap: '12px',
-    font: '500 clamp(28px, 4vw, 80px) var(--font-serif)',
+    display: 'flex', alignItems: 'center', gap: '0.2em',
+    font: '500 min(10cqw, 22cqh) var(--font-serif)',
   },
   '& .conditions svg': { color: 'var(--route-on-dark)', width: '0.85em', height: '0.85em' },
   '& .conditions p, & .conditions dt': {
-    font: '500 clamp(12px, 1.1vw, 24px) var(--font-mono)', color: 'var(--route-on-dark)',
+    font: '500 min(3cqw, 7cqh) var(--font-mono)', color: 'var(--route-on-dark)',
     textTransform: 'uppercase', letterSpacing: '0.09em',
   },
-  '& .conditions dl': { display: 'flex', gap: '2vw', margin: 0, textAlign: 'center' },
-  '& .conditions dd': { margin: 0, font: '600 clamp(24px, 3vw, 68px) var(--font-cond)' },
-  '& .cams': {
-    position: 'absolute',
-    top: '18px',
-    bottom: '150px',
-    width: 'clamp(240px, 22vw, 460px)',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: '14px',
-  },
-  '& .cams.left': { left: '18px' },
-  '& .cams.right': { right: '18px' },
-  '& figure': { margin: 0, position: 'relative', aspectRatio: '16 / 9', background: 'rgb(0 0 0 / 0.35)', borderRadius: 'var(--radius-s)', overflow: 'hidden' },
+  '& .conditions dl': { display: 'flex', gap: '5cqw', margin: 0, textAlign: 'center' },
+  '& .conditions dd': { margin: 0, font: '600 min(8cqw, 18cqh) var(--font-cond)' },
+  '& figure': { background: 'rgb(0 0 0 / 0.35)', overflow: 'hidden' },
   '& figure img': { width: '100%', height: '100%', objectFit: 'cover', opacity: 0, transition: 'opacity 400ms var(--ease-out)' },
   '& figure.loaded img': { opacity: 1 },
   '& figcaption': {
-    position: 'absolute',
-    left: '10px',
-    bottom: '8px',
-    fontSize: 'clamp(14px, 1vw, 18px)',
-    fontWeight: 600,
-    letterSpacing: '0.01em',
+    position: 'absolute', inset: 'auto 0 0', padding: '7% 3% 2%',
+    background: 'linear-gradient(transparent, rgb(0 0 0 / 0.66))',
+    fontSize: 'min(4.7cqw, 12cqh)', fontWeight: 600, letterSpacing: '0.01em',
   },
-  '&.summer .cams': { width: 'clamp(300px, 28vw, 620px)' },
-  '& .board': {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: '120px 24px 54px',
-    background: 'linear-gradient(to top, rgb(5 8 12 / 0.92) 0%, rgb(5 8 12 / 0.75) 45%, transparent 100%)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '14px',
+  '& .board': { display: 'flex', alignItems: 'center', flexDirection: 'column', justifyContent: 'center' },
+  '& .board.Fade::before': {
+    content: '""', position: 'absolute', inset: '-55% 0 0', zIndex: -1,
+    background: 'linear-gradient(to top, rgb(5 8 12 / 0.94), rgb(5 8 12 / 0.75) 45%, transparent)',
   },
+  '& .board.Panel': { background: 'rgb(5 8 12 / 0.78)', borderRadius: 'var(--radius-m)' },
   '& .quote': {
-    fontSize: 'clamp(18px, 1.6vw, 26px)',
-    fontWeight: 500,
-    fontStyle: 'italic',
-    color: 'rgb(255 255 255 / 0.9)',
-    transition: 'opacity 500ms var(--ease-out)',
-    minHeight: '1.4em',
+    fontSize: 'min(2cqw, 10cqh)', fontWeight: 500, fontStyle: 'italic',
+    transition: 'opacity 500ms var(--ease-out)', marginBottom: '4cqh',
   },
-  '& .days': { display: 'flex', gap: 'clamp(10px, 1.4vw, 28px)', alignItems: 'flex-start' },
-  '& .day': { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', minWidth: 'clamp(56px, 6vw, 96px)' },
-  '& .day .spark': { height: 'clamp(14px, 1.2vw, 20px)', display: 'flex', alignItems: 'center' },
-  '& .day .spark svg': { width: 'clamp(48px, 4vw, 76px)', height: '100%' },
-  '& .day .name': { fontSize: 'clamp(13px, 1vw, 17px)', fontWeight: 600, color: 'rgb(255 255 255 / 0.85)' },
-  '& .day .icon': { color: 'rgb(255 255 255 / 0.75)', margin: '2px 0' },
-  '& .day.snow .icon': { color: '#7ee2ac' },
-  '& .day.calm .icon': { color: '#ff9a8c' },
-  '& .day.snow .amount': { color: '#7ee2ac' },
+  '& .days': { display: 'grid', lineHeight: 1.1, gap: '0.6em 1.2em', alignItems: 'start' },
+  '& .day': { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.32em', width: '6em' },
+  '& .day .spark': { height: '1em' },
+  '& .day .spark svg': { width: '3.6em', height: '100%' },
+  '& .day .name': { fontWeight: 600 },
+  '& .day .icon': { color: 'rgb(255 255 255 / 0.8)', display: 'flex' },
+  '& .day .icon svg': { width: '1.85em', height: '1.85em' },
+  '& .day.snow .icon, & .day.snow .amount, & .day .up': { color: '#7ee2ac' },
+  '& .day.calm .icon, & .day.calm .amount, & .day .down': { color: '#ff9a8c' },
   '& .day .amount': {
-    fontFamily: 'var(--font-cond)',
-    fontWeight: 600,
-    fontSize: 'clamp(26px, 2.6vw, 44px)',
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: '2px',
+    fontFamily: 'var(--font-cond)', fontWeight: 600, fontSize: '2.5em', lineHeight: 1,
+    letterSpacing: '-0.02em', display: 'flex', alignItems: 'baseline', gap: '0.06em',
   },
-  '& .day .amount small': { fontSize: '0.4em', fontWeight: 500, color: 'rgb(255 255 255 / 0.7)', letterSpacing: 0 },
-  '& .day.calm .amount': { color: '#ff9a8c' },
-  '& .day .delta': { display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: 'clamp(14px, 1.1vw, 20px)', fontWeight: 600, minHeight: '1.3em' },
-  '& .day .delta.up': { color: '#7ee2ac' },
-  '& .day .delta.down': { color: '#ff9a8c' },
-  '& .day .delta.flat': { color: 'rgb(255 255 255 / 0.5)', fontWeight: 500 },
-  '& .day .fl': { fontSize: 'clamp(14px, 1.1vw, 20px)', color: 'rgb(255 255 255 / 0.7)' },
-  '& .day .temps': { display: 'flex', gap: '10px', fontSize: 'clamp(13px, 1vw, 18px)', color: 'rgb(255 255 255 / 0.7)' },
-  '& .day .temps b': { display: 'block', fontFamily: 'var(--font-cond)', fontSize: 'clamp(22px, 2vw, 34px)', fontWeight: 600, color: '#fff', lineHeight: 1.05 },
-  '& .error': { fontSize: 'clamp(14px, 1.1vw, 20px)', color: '#ffb4a8' },
-  '& .ticker': {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 'clamp(40px, 3vw, 56px)',
-    overflow: 'hidden',
-    background: 'rgb(5 8 12 / 0.9)',
-    borderTop: '1px solid rgb(255 255 255 / 0.12)',
-    display: 'flex',
-    alignItems: 'center',
-    whiteSpace: 'nowrap',
-    fontSize: 'clamp(16px, 1.2vw, 22px)',
+  '& .day .amount small': { fontSize: '0.4em', fontWeight: 500, color: 'rgb(255 255 255 / 0.8)' },
+  '& .day .delta': { display: 'inline-flex', alignItems: 'center', gap: '0.2em', fontWeight: 600, minHeight: '1.1em' },
+  '& .day .delta.flat, & .day .fl, & .day .temps': { color: 'rgb(255 255 255 / 0.78)' },
+  '& .day .temps': { display: 'flex', gap: '0.6em', textAlign: 'center' },
+  '& .day .temps b': { display: 'block', fontFamily: 'var(--font-cond)', fontWeight: 600, fontSize: '2em', color: '#fff' },
+  '& .notice': {
+    position: 'absolute', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 15,
+    color: 'var(--down)', background: 'var(--panel)', padding: '6px 12px',
   },
-  '& .ticker .track': { display: 'inline-flex', animation: 'ticker 60s linear infinite', willChange: 'transform' },
-  '& .ticker .item': { display: 'inline-flex', gap: '8px', padding: '0 26px', borderRight: '1px solid rgb(255 255 255 / 0.14)' },
-  '& .ticker .label': { color: 'rgb(255 255 255 / 0.6)' },
-  '& .ticker .value': { fontWeight: 600 },
+  '& .ticker': { overflow: 'hidden', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' },
+  '& .track': { display: 'flex', flexShrink: 0, animation: 'ticker 60s linear infinite', fontSize: '40cqh' },
+  '& .cycle': { display: 'flex', justifyContent: 'space-around', minWidth: '100cqw' },
+  '& .item': { display: 'inline-flex', gap: '0.5em', padding: '0 1.5em', borderRight: '1px solid rgb(255 255 255 / 0.14)' },
+  '& .label': { color: 'rgb(255 255 255 / 0.7)' },
+  '& .value': { fontWeight: 600 },
   '@keyframes ticker': { from: { transform: 'translateX(0)' }, to: { transform: 'translateX(-50%)' } },
-  'body[data-ticker="hidden"] & .ticker': { display: 'none' },
-  'body[data-ticker="hidden"] & .board': { paddingBottom: '20px' },
-  'body[data-ticker="hidden"] & .cams': { bottom: '110px' },
 })
 
 function summerDayLabel(date: string, index: number): string {
@@ -196,6 +162,8 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
   let error = handle.props.error
   let stamp = Date.now()
   let loaded = new Set<string>()
+  // Wait for the viewport and local visibility preferences before fetching any camera.
+  let showCameras = false
   let quote = ''
   let quoteVisible = true
 
@@ -225,7 +193,15 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
 
   handle.queueTask(() => {
     if (handle.signal.aborted) return
+    defaults = defaultLayout(handle.props.cams, handle.props.summer, innerWidth / innerHeight)
+    saved = layout = readLayout(defaults)
     let small = matchMedia('(max-width: 820px), (max-height: 480px)')
+    function syncScreen() {
+      showCameras = !small.matches
+      handle.update()
+    }
+    syncScreen()
+    small.addEventListener('change', syncScreen, { signal: handle.signal })
     let timer = setInterval(() => {
       if (!small.matches) refresh(handle.signal)
     }, REFRESH_MS)
@@ -234,6 +210,7 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
     if (handle.props.summer) {
       let last = -1
       let next = () => {
+        if (small.matches || !layout.forecast.quote) return
         let i = Math.floor(Math.random() * SUMMER_QUOTES.length)
         if (i === last) i = (i + 1) % SUMMER_QUOTES.length
         last = i
@@ -251,104 +228,159 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
     }
   })
 
-  return () => {
-    let { summer, cams, conditions } = handle.props
-    let stats = conditions ? ticker.filter(t => ['New snow', '24 h', 'Base'].includes(t.label)) : []
-    let left = cams.slice(0, 2)
-    let right = cams.slice(2, 4)
-    let cam = (c: { id: string; name: string; url: string }) => (
-      <figure key={c.id} class={loaded.has(c.id) ? 'loaded' : undefined}>
-        <img
-          loading="lazy"
-          src={bustCache(c.url, stamp)}
-          alt={`${c.name} webcam`}
-          mix={on('load', () => {
-            loaded.add(c.id)
-            handle.update()
-          })}
-        />
-        <figcaption>{c.name}</figcaption>
-      </figure>
-    )
+  let stage: HTMLDivElement
+  let defaults = defaultLayout(handle.props.cams, handle.props.summer)
+  let saved = defaults
+  let layout = saved
+  let Editor: typeof import('./tv-layout-editor.tsx').LayoutEditor | undefined
+  let notice = ''
+  let opening = false
 
-    return (
-      <div class={summer ? 'summer' : undefined} mix={style}>
-        {conditions ? (
-          <div class="conditions">
-            <p>Revelstoke Mountain Resort</p>
-            <h1><Snowflake /> Truflake</h1>
-            {stats.length ? (
-              <dl>{stats.map(t => <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd></div>)}</dl>
-            ) : null}
-          </div>
-        ) : null}
-        <div class="cams left">{left.map(cam)}</div>
-        <div class="cams right">{right.map(cam)}</div>
-        <div class="board">
-          {summer ? <div class="quote" style={{ opacity: quoteVisible ? 1 : 0 }}>{quote}</div> : null}
-          {error ? <div class="error">Could not refresh: {error}</div> : null}
-          <div class="days">
-            {summer
-              ? summerForecast.map((d, i) => (
-                  <div key={d.date} class="day">
-                    <span class="name">{summerDayLabel(d.date, i)}</span>
-                    <span class="icon">
-                      <WeatherIcon kind={summerKind(d.condition)} size={28} />
-                    </span>
-                    <span class="temps">
-                      <span>
-                        <b>{d.tempMax != null ? `${d.tempMax}°` : '–'}</b>Base
-                      </span>
-                      <span>
-                        <b>{d.summitTempMax != null ? `${d.summitTempMax}°` : '–'}</b>Peak
-                      </span>
-                    </span>
-                  </div>
-                ))
-              : forecast.map((d, i) => {
-                  let trend = trendOf(d.history)
-                  return (
-                    <div key={`${d.actualDate ?? ''}:${d.day}:${i}`} class={`day ${d.amount > 0 ? 'snow' : 'calm'}`}>
-                      <span class="name">{d.day}</span>
-                      <span class="icon">
-                        <WeatherIcon kind={weatherKind(d.description, d.amount)} size={26} />
-                      </span>
-                      <span class="amount">
-                        {d.amount}
-                        <small>cm</small>
-                      </span>
-                      <span class={`delta ${trend.direction}`}>
-                        {trend.direction === 'flat' ? (
-                          d.history.length > 1 ? '±0' : ''
-                        ) : (
-                          <>
-                            <Arrow dir={trend.direction} />
-                            {Math.abs(trend.change)}
-                          </>
-                        )}
-                      </span>
-                      <span class="spark">
-                        <Sparkline history={d.history} width={48} height={14} />
-                      </span>
-                      <span class="fl">{freezingShort(d.freezingLevel)}</span>
-                    </div>
-                  )
-                })}
-          </div>
+  async function editLayout() {
+    if (opening) return
+    opening = true
+    try {
+      let mod = await import('./tv-layout-editor.tsx')
+      if (handle.signal.aborted) return
+      Editor = mod.LayoutEditor
+      notice = ''
+    } catch {
+      notice = 'Could not load the layout editor. Try again.'
+    } finally {
+      opening = false
+      if (!handle.signal.aborted) handle.update()
+    }
+  }
+
+  function toggleTicker() {
+    let tickerLayer = layout.layers.find(l => l.id === 'ticker')!
+    layout = saved = updateLayer(layout, 'ticker', { visible: !tickerLayer.visible })
+    try {
+      saveLayout(layout)
+      notice = ''
+    } catch {
+      notice = 'Ticker changed for this visit only. Browser storage is unavailable.'
+    }
+    handle.update()
+  }
+
+  return () => {
+    let { summer, cams, conditions, editHref, switchHref } = handle.props
+    let settings = layout.forecast
+    let stats = ticker.filter(t => ['New snow', '24 h', 'Base'].includes(t.label))
+    let items = ticker.filter(t => layout.ticker.fields.includes(t.label))
+    let layers = layout.layers.filter(l => (conditions || l.id !== 'summary') && (!summer || l.id !== 'ticker'))
+    let periods = (summer ? summerForecast : forecast).slice(0, settings.periods)
+    // Bound the type by both dimensions, including the space each optional row takes.
+    let rows = Math.min(settings.rows, Math.max(1, periods.length))
+    let columns = Math.max(1, Math.ceil(periods.length / rows))
+    let lines = summer ? 5 :
+      4.5 + (settings.trends ? 3 : 0) + (settings.freezing ? 1.5 : 0)
+    let height = summer && settings.quote ? 72 : 89
+    let fontSize = 'min(' + 94 / (columns * 7.2) + 'cqw, ' +
+      height / (rows * (lines + (settings.icons ? 2.3 : 0)) + (rows - 1) * 0.6) + 'cqh)'
+
+    function renderLayer(layer: Layer, index: number) {
+      let { id, visible, opacity, radius } = layer
+      if (!visible) return null
+      let position = { ...boxStyle(layer), opacity: opacity / 100, zIndex: index + 2 }
+
+      if (id === 'summary') return (
+        <div key={id} data-layer={id} style={position} class="conditions">
+          <p>Revelstoke Mountain Resort</p>
+          <h1><Snowflake /> Truflake</h1>
+          {stats.length ? (
+            <dl>{stats.map(t => <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd></div>)}</dl>
+          ) : null}
         </div>
-        {!summer ? (
-          <div class="ticker" aria-hidden="true">
-            <div class="track">
-              {[0, 1].map((rep) =>
-                ticker.map((t) => (
-                  <span key={`${rep}-${t.label}`} class="item">
+      )
+      if (id === 'ticker') return (
+        <div key={id} data-layer={id} class="ticker" aria-hidden="true"
+          style={{ ...position, background: 'rgb(5 8 12 / ' + layout.ticker.shade + '%)' }}>
+          <div class="track" style={{ animationDuration: layout.ticker.seconds + 's' }}>
+            {[0, 1].map(rep => (
+              <div class="cycle" key={rep}>
+                {items.map(t => (
+                  <span key={t.label} class="item">
                     <span class="label">{t.label}</span>
                     <span class="value">{t.value}</span>
                   </span>
-                )),
-              )}
-            </div>
+                ))}
+              </div>
+            ))}
           </div>
+        </div>
+      )
+      if (id === 'forecast') return (
+        <div key={id} data-layer={id} class={'board ' + settings.style} style={position}>
+          {summer && settings.quote ? <div class="quote" style={{ opacity: quoteVisible ? 1 : 0 }}>{quote}</div> : null}
+          {!periods.length ? <span>Forecast unavailable</span> : null}
+          <div class="days" style={{ fontSize, gridTemplateColumns: 'repeat(' + columns + ', 6em)' }}>
+            {periods.map((d, i) => {
+              if ('date' in d) return (
+                <div key={d.date} class="day">
+                  <span class="name">{summerDayLabel(d.date, i)}</span>
+                  {settings.icons ? <span class="icon"><WeatherIcon kind={summerKind(d.condition)} /></span> : null}
+                  <span class="temps">
+                    <span><b>{d.tempMax != null ? d.tempMax + '°' : '–'}</b>Base</span>
+                    <span><b>{d.summitTempMax != null ? d.summitTempMax + '°' : '–'}</b>Peak</span>
+                  </span>
+                </div>
+              )
+              let trend = trendOf(d.history)
+              let tone = settings.color ? (d.amount > 0 ? 'snow' : 'calm') : ''
+              return (
+                <div key={(d.actualDate ?? '') + ':' + i} class={'day ' + tone}>
+                  <span class="name">{d.day}</span>
+                  {settings.icons ? <span class="icon"><WeatherIcon kind={weatherKind(d.description, d.amount)} /></span> : null}
+                  <span class="amount">{d.amount}<small>cm</small></span>
+                  {settings.trends ? (
+                    <>
+                      <span class={'delta ' + trend.direction}>
+                        {trend.direction === 'flat' ? (d.history.length > 1 ? '±0' : '') :
+                          <><Arrow dir={trend.direction} />{Math.abs(trend.change)}</>}
+                      </span>
+                      <span class="spark"><Sparkline history={d.history} width={48} height={14} /></span>
+                    </>
+                  ) : null}
+                  {settings.freezing ? <span class="fl">{freezingShort(d.freezingLevel)}</span> : null}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )
+      let cam = cams.find(c => c.id === id)!
+      return (
+        <figure key={id} data-layer={id} style={{ ...position, borderRadius: radius + 'px' }} class={loaded.has(id) ? 'loaded' : undefined}>
+          <img loading="lazy" src={showCameras ? bustCache(cam.url, stamp) : undefined} alt={cam.name + ' webcam'}
+            mix={on('load', () => {
+              loaded.add(id)
+              handle.update()
+            })} />
+          {layer.label ? <figcaption>{cam.name}</figcaption> : null}
+        </figure>
+      )
+    }
+
+    return (
+      <div mix={style} data-editing={Editor ? '' : undefined}>
+        <div class="tv-stage" data-conditions={conditions ? '' : undefined} mix={ref(node => { stage = node })}>
+          <TvPlayer conditions={conditions} editHref={editHref} switchHref={switchHref} summer={summer}
+            editing={!!Editor} editLayout={editLayout} toggleTicker={toggleTicker}
+            showTicker={layers.some(l => l.id === 'ticker' && l.visible)} />
+          {layers.map(renderLayer)}
+          {notice || error ? <div role="status" class="notice">{notice || 'Could not refresh: ' + error}</div> : null}
+        </div>
+        {Editor ? (
+          <Editor stage={stage} layout={layout} defaults={defaults} layers={layers} cams={cams} summer={summer}
+            change={next => { layout = next; handle.update() }}
+            close={commit => {
+              if (commit) saved = layout
+              else layout = saved
+              Editor = undefined
+              handle.update()
+            }} />
         ) : null}
       </div>
     )

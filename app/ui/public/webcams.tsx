@@ -85,36 +85,88 @@ const gridStyle = css({
   '@media (max-width: 900px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
 })
 
+const headingStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '6px',
+  width: '100%',
+  '& button': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    color: 'var(--route)',
+    background: 'transparent',
+    border: 0,
+    padding: '9px 0',
+    marginBlock: '-8px',
+    cursor: 'pointer',
+    fontWeight: 600,
+  },
+  '& button:hover': { textDecoration: 'underline' },
+})
+
 const lightboxStyle = css({
   padding: 0,
   border: 0,
-  background: 'transparent',
+  borderRadius: 'var(--radius-m)',
+  color: 'var(--ink)',
+  background: 'var(--panel)',
   maxWidth: 'min(96vw, 1400px)',
   maxHeight: '96vh',
+  '&.replay': { width: 'min(96vw, 800px, max(560px, (96dvh - 174px) * 16 / 9))' },
   '&::backdrop': { background: 'var(--scrim)', backdropFilter: 'blur(2px)' },
-  '& img': { maxHeight: '88vh', width: 'auto', borderRadius: 'var(--radius-m)' },
+  '& img': { maxHeight: 'calc(96dvh - 56px)', width: 'auto', objectFit: 'contain' },
   '& .bar': {
     display: 'flex',
     alignItems: 'center',
-    gap: '12px',
-    color: '#fff',
-    padding: '10px 2px',
+    gap: '8px',
+    padding: '8px',
     fontWeight: 600,
   },
-  '& .bar button': {
-    marginLeft: 'auto',
-    appearance: 'none',
-    background: 'rgb(255 255 255 / 0.14)',
+  '& .bar select': {
+    minWidth: 0,
+    marginRight: 'auto',
+    font: 'inherit',
+    color: 'inherit',
+    background: 'var(--panel)',
     border: 0,
-    borderRadius: 'var(--radius-s)',
-    color: '#fff',
-    width: '32px',
-    height: '32px',
-    display: 'grid',
-    placeItems: 'center',
+    height: '40px',
     cursor: 'pointer',
   },
+  '& button': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '6px',
+    whiteSpace: 'nowrap',
+    background: 'transparent',
+    border: 0,
+    borderRadius: 'var(--radius-s)',
+    color: 'var(--route)',
+    minWidth: '40px',
+    height: '40px',
+    cursor: 'pointer',
+  },
+  '& button:hover, & .mode': { background: 'var(--route-soft)' },
+  '& .mode': { paddingInline: '10px' },
+  '& .mode:hover': { textDecoration: 'underline' },
+  '& .message': { padding: '24px', textAlign: 'center' },
+  '@media (max-width: 480px)': { '& .bar select': { fontSize: '16px' } },
 })
+
+function ReplayLabel() {
+  return () => (
+    <>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 2a10 10 0 1 1-7.1 17.1M2.6 15.4v-.1M2.1 10.3v-.1M4.4 5.6l.1-.1M8 2.8h.1" />
+        <path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke-linejoin="round" />
+      </svg>
+      24h time-lapse
+    </>
+  )
+}
 
 export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handle: Handle<{ cams: Webcam[] }>) {
   let grid: HTMLDivElement | undefined
@@ -123,6 +175,9 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
   let failed = new Set<string>()
   let open: Webcam | null = null
   let dialog: HTMLDialogElement | undefined
+  let replay = false
+  let Replay: typeof import('./webcam-replay.tsx').WebcamReplay | undefined
+  let loadError = false
 
   handle.queueTask(() => {
     if (handle.signal.aborted || !grid) return
@@ -155,10 +210,22 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
     })
   })
 
-  let show = (cam: Webcam) => {
-    if (!stamp) return
-    open = cam
+  async function mode(enabled: boolean) {
+    replay = enabled
+    loadError = false
     handle.update()
+    if (enabled && !Replay) {
+      try {
+        Replay = (await import('./webcam-replay.tsx')).WebcamReplay
+      } catch {
+        loadError = true
+      }
+      if (!handle.signal.aborted) handle.update()
+    }
+  }
+  let show = (cam: Webcam, history = false) => {
+    open = cam
+    mode(history)
     handle.queueTask(() => dialog?.showModal())
   }
   let hide = () => {
@@ -169,6 +236,14 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
 
   return () => (
     <>
+      <div class="section-head">
+        <div mix={headingStyle}>
+          <h2 id="webcams">Live mountain optics</h2>
+          <button type="button" aria-haspopup="dialog" mix={on('click', () => show(handle.props.cams[0]!, true))}>
+            <ReplayLabel />
+          </button>
+        </div>
+      </div>
       <div class="webcams" mix={[gridStyle, ref((node) => (grid = node))]}>
         {handle.props.cams.map((cam, idx) => {
           let cls = ['', loaded.has(cam.id) ? 'loaded' : '', failed.has(cam.id) ? 'failed loaded' : ''].join(' ').trim()
@@ -202,6 +277,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
         })}
       </div>
       <dialog
+        class={replay ? 'replay' : undefined}
         mix={[
           lightboxStyle,
           ref((node) => (dialog = node)),
@@ -215,17 +291,31 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
             }
           }),
         ]}
-        aria-label={open ? `${open.name} webcam, enlarged` : 'Webcam'}
+        aria-label={open ? `${open.name} ${replay ? '24-hour time-lapse' : 'webcam, enlarged'}` : 'Webcam'}
       >
         {open ? (
           <>
             <div class="bar">
-              <span>{open.name}</span>
+              <select aria-label="Webcam" mix={on('change', event => {
+                open = handle.props.cams.find(cam => cam.id === event.currentTarget.value)!
+                handle.update()
+              })}>
+                {handle.props.cams.map(cam => (
+                  <option key={cam.id} value={cam.id} selected={cam === open}>
+                    {cam.id === 'gnorm' ? 'Gnorm' : cam.name}
+                  </option>
+                ))}
+              </select>
+              <button class="mode" type="button" mix={on('click', () => mode(!replay))}>
+                {replay ? 'Back to live' : <ReplayLabel />}
+              </button>
               <button type="button" aria-label="Close" mix={on('click', hide)}>
                 <Close />
               </button>
             </div>
-            <img src={bustCache(open.url, stamp)} alt={`${open.name} webcam, enlarged`} />
+            {replay ? Replay ? <Replay key={open.id} cam={open} /> : (
+              <p class="message" role="status">{loadError ? 'Could not load time-lapse. Try again.' : 'Loading time-lapse…'}</p>
+            ) : <img src={bustCache(open.url, stamp || Date.now())} alt={`${open.name} webcam, enlarged`} />}
           </>
         ) : null}
       </dialog>

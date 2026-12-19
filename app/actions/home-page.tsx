@@ -137,9 +137,6 @@ export function HomePage(handle: Handle<HomePageProps>) {
             </>
           ) : null}
 
-          <div class="section-head">
-            <h2>Live mountain optics</h2>
-          </div>
           <WebcamGrid cams={WEBCAMS} />
 
           <div class="section-head">

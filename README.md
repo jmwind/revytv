@@ -23,6 +23,27 @@ Free, no accounts.
 - `/about` — the origin story
 - JSON: `/api/snow-report`, `/api/historical`, `/api/historical?raw`, `/api/calendar-data?year=`, `/api/summer-forecast`
 
+## Webcam time-lapse
+
+Choose **24h time-lapse** under [Live mountain optics](https://truflake.com/#webcams)
+to play Gnorm, or enlarge any camera and open its replay. Scrub to a capture
+time in Revelstoke. The camera's own clock may show an older image. The player
+loads on demand, plays once and starts paused with reduced motion enabled.
+
+The [snapshot workflow](.github/workflows/webcams.yml) posts to
+`/api/webcams/capture` every ten minutes, including when nobody visits.
+Only the first request in each UTC interval can fetch the four fixed feeds.
+[GitHub schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+can run late or skip intervals and pause after 60 days of repository inactivity.
+Missing images leave gaps. There is no backfill.
+
+Vercel uses the existing Redis connection. Each 640px WebP and its index expire
+24 hours after the interval starts, keeping at most 144 images per camera.
+Production and preview have separate keys. Locally, run
+`curl -X POST http://localhost:3000/api/webcams/capture` in two different
+ten-minute intervals to try playback. Local captures stay in `data/webcams/`
+and expired directories are removed on the next capture or listing.
+
 ## TV layout
 
 On a large screen, open the top-right TV menu and choose **Edit TV layout**. Pick one of

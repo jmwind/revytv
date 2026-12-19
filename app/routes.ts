@@ -17,6 +17,8 @@ export const routes = route({
     signup: post('/pow-alerts'),
   }),
   api: route('/api', {
+    captureWebcams: post('/webcams/capture'),
+    webcams: get('/webcams'),
     snowReport: get('/snow-report'),
     summerForecast: get('/summer-forecast'),
     calendarData: get('/calendar-data'),

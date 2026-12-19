@@ -6,6 +6,7 @@ import { getHistoricalSnowData } from '../server/historical.ts'
 import { loadSeasonContext } from '../server/season-context.ts'
 import { getSnowReport } from '../server/snow-report.ts'
 import { getSummerForecast } from '../server/summer-forecast.ts'
+import { captureWebcams, webcamReplay } from '../server/webcam-archive.ts'
 
 function json(data: unknown, cacheControl: string) {
   return Response.json(data, {
@@ -24,6 +25,13 @@ function failure(error: unknown, what: string) {
 // JSON endpoints, kept for the nerds and for TV mode's periodic refresh.
 export default createController(routes.api, {
   actions: {
+    async captureWebcams() {
+      let result = await captureWebcams()
+      return Response.json(result, { status: result.saved === 0 ? 502 : 200, headers: { 'Cache-Control': 'no-store' } })
+    },
+    async webcams(context) {
+      return webcamReplay(context.url)
+    },
     async snowReport() {
       try {
         return json(await getSnowReport(), 's-maxage=60, stale-while-revalidate=30')

@@ -118,6 +118,8 @@ export function HomePage(handle: Handle<HomePageProps>) {
             )}
           </div>
 
+          <WebcamGrid cams={WEBCAMS} />
+
           <div class="section-head">
             <h2 id="forecast">Alpine forecast</h2>
           </div>
@@ -136,8 +138,6 @@ export function HomePage(handle: Handle<HomePageProps>) {
               <ZoneStatus zones={zones} grooming={g} />
             </>
           ) : null}
-
-          <WebcamGrid cams={WEBCAMS} />
 
           <div class="section-head">
             <h2>Avalanche bulletin</h2>

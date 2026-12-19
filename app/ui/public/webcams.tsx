@@ -181,8 +181,8 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
 
   handle.queueTask(() => {
     if (handle.signal.aborted || !grid) return
-    // Native lazy loading can start a full screen or more ahead of the
-    // viewport. Avoid fetching four large photos while reading the forecast.
+    // The grid can sit just below the fold on phones. Wait until it's
+    // visible before fetching four large photos or refreshing them.
     let nearby = false
     let timer: ReturnType<typeof setTimeout> | undefined
     function watch() {
@@ -201,7 +201,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
     let observer = new IntersectionObserver(([entry]) => {
       nearby = !!entry?.isIntersecting
       watch()
-    }, { rootMargin: '240px' })
+    })
     observer.observe(grid)
     document.addEventListener('visibilitychange', watch, { signal: handle.signal })
     handle.signal.addEventListener('abort', () => {

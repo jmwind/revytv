@@ -698,7 +698,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       { buildTrailMapTexture, fillRunPicker, nearestRun, runView },
     ]: Awaited<ReturnType<typeof prepare>>) {
       let { createMountain, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
-      let { projectStop, mountainTour, surveyProgress, tourProgress, tourStops } = tourModule
+      let { projectStop, mountainTour, tourProgress, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
       let { grid } = data
       let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -748,7 +748,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let atHome = true
       let framingRun = false
       let transition: { from: typeof cur; start: number } | null = null
-      let tour: ReturnType<typeof mountainTour> | null = null
       let stops = tourStops(grid)
       let priorLayers = layers
       let elapsed = 0
@@ -851,7 +850,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           goal = { ...cur, target: cur.target.clone() }
         }
         if (!flying) return
-        tour = null
         flying = false
         paused = false
         highlight = null
@@ -883,7 +881,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         landmarks = []
         flying = true
         atHome = false
-        tour = mountainTour(lifts)
         elapsed = lastMotionFrame = 0
         needsRender = true
         scheduleFrame()
@@ -1068,7 +1065,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (flying) {
           // Between highlights only the WebGL scene and progress bar move.
           let previous = highlight
-          highlight = projectStop(stops, surveyProgress(elapsed), camera, w, h, paused)
+          highlight = projectStop(stops, tourProgress(elapsed), camera, w, h, paused)
           if (highlight || previous) handle.update()
           return
         }
@@ -1173,7 +1170,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         if (game || (!inViewport && !isFullscreen)) return
 
         let touring = flying && !paused && (inFocus || isFullscreen)
-        let animate = motion && (!tour || touring)
+        let animate = motion && (!flying || touring)
         let advance = animate && (touring || needsRender || now - lastMotionFrame >= (lite ? 80 : 49))
         if (advance || touring) {
           let dt = lastMotionFrame ? Math.min(100, now - lastMotionFrame) / 1000 : 0
@@ -1181,8 +1178,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (advance) motionTime += dt
           if (touring) elapsed += dt
         }
-        if (tour && (touring || needsRender)) {
-          cur = tour(elapsed, motionTime, home.dist, stageSize.h)
+        if (flying && (touring || needsRender)) {
+          cur = mountainTour(home, tourProgress(elapsed))
           goal = cur
           if (tourBar) tourBar.style.transform = 'scaleX(' + tourProgress(elapsed) + ')'
           needsRender = true
@@ -1254,8 +1251,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let toolbarBottom = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight : 0
         stageSize = { w, h, toolbarBottom }
         let fixedStage = !isFullscreen && window.matchMedia('(max-width: 720px)').matches
-        let lens = mountainLens(w, h, fixedStage ? h + 36 : sectionEl?.clientHeight ?? h)
-        home = overview(lens.portrait)
+        let panelHeight = fixedStage ? h + 36 : sectionEl?.clientHeight ?? h
+        let lens = mountainLens(w, h, panelHeight)
+        home = overview(lens.portrait, panelHeight)
         if (atHome) {
           cur = { ...home, target: home.target.clone() }
           goal = { ...home, target: home.target.clone() }

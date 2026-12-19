@@ -13,7 +13,7 @@ import { decodeHeights, DEPTH, latLonToXZ, TERRAIN_BBOX, useLiteTerrain, WIDTH }
 import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-terrain.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
-import { INTRO, LAP, mountainTour, projectStop, surveyProgress, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
+import { LAP, mountainTour, projectStop, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
 import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
@@ -217,9 +217,10 @@ describe('Mount Mackenzie terrain', () => {
     ]
     for (let [w, h, panel] of [[918, 429, 490], [356, 385, 460], [390, 770, 844], [810, 300, 360]] as const) {
       let { fov, portrait } = mountainLens(w, h, panel)
-      let home = overview(portrait)
-      let view = overview(portrait)
-      zoomView(view, home, 0.3)
+      let home = overview(portrait, panel)
+      let view = overview(portrait, panel)
+      // Pan from the same close-up regardless of the opening distance.
+      zoomView(view, home, 2.5 / home.dist)
       panView(view, 160, -100, h, fov)
       assert.ok(view.target.distanceTo(home.target) > 0.5)
       for (let i = 0; i < 16; i++) zoomView(view, home, 1.22)
@@ -272,7 +273,7 @@ describe('Mount Mackenzie terrain', () => {
       [390, 760, 844, 110, mobile], [800, 295, 375, 55, grid],
     ] as const) {
       let { fov, portrait } = mountainLens(w, h, panel)
-      let home = overview(portrait)
+      let home = overview(portrait, panel)
       let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
       let bearing = home.az - 2 * Math.PI
       for (let label of labels) {
@@ -307,61 +308,43 @@ describe('Mount Mackenzie terrain', () => {
     assert.ok(focus(label)!.target.distanceTo(focus('Snow Rodeo · Stoke Chair')!.target) > 2)
   })
 
-  it('starts with a wider view of a moving cabin and hands off zoom without snapping out', () => {
-    for (let ground of [grid, mobile]) {
-      let home = overview(ground === mobile)
-      let lifts = createLifts(ground, ground === mobile)
-      let tour = mountainTour(lifts)
-      let cabins = lifts.group.children.filter(obj => obj instanceof InstancedMesh).slice(0, 2)
-      for (let time of [0, 0.4, 0.8]) {
-        let view = tour(time, time, home.dist, 410)
-        let { az, el, dist, target } = view
-        let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
-        lifts.update(time)
-        let grip = target.clone()
-        grip.y += 0.046 * 0.75
-        assert.ok(cabins.some(fleet => {
-          for (let i = 0; i < fleet.count; i++) {
-            let point = new Vector3().fromArray(fleet.instanceMatrix.array, i * 16 + 12)
-            if (point.distanceTo(grip) < 1e-5) return true
-          }
-          return false
-        }))
-        assert.ok(dist >= 0.8 && dist <= 0.95 && !ground.hidden(eye, target))
-        zoomView(view, home, 1.1)
-        assert.ok(Math.abs(view.dist - dist * 1.1) < 1e-6)
-      }
-      lifts.dispose()
+  it('opens on Stoke with Ripper to the left and midstation to the lower right', () => {
+    let { fov, portrait } = mountainLens(1370, 575, 640)
+    let home = overview(portrait, 640)
+    let { az, el, dist, target } = mountainTour(home, tourProgress(0))
+    let camera = new PerspectiveCamera(fov, 1370 / 575, 0.03, 60)
+    camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    for (let [name, station, x, y] of [
+      ['The Stoke', 1, 0.47, 0.14],
+      ['The Ripper', 0, 0.16, 0.68],
+      ['Revelation Gondola', 1, 0.84, 0.90],
+    ] as const) {
+      let lift = RESORT_LIFTS.find(lift => lift.name === name)!
+      let p = liftCircuit(lift, grid).towers.filter(t => t.station)[station]!.point.clone().project(camera)
+      assert.ok(Math.abs((1 + p.x) / 2 - x) < 0.025 && Math.abs((1 - p.y) / 2 - y) < 0.025, name)
     }
   })
 
-  it('pulls back once to the overview distance and holds it through repeated laps', () => {
-    assert.ok(surveyProgress(0) < 0)
-    assert.equal(surveyProgress(INTRO), 0)
-    assert.equal(surveyProgress(INTRO + LAP), 0)
-    assert.equal(tourProgress(INTRO + LAP), 0)
-    assert.equal(tourProgress(INTRO + LAP * 1.5), 0.5)
+  it('holds the opening zoom and focus from the first frame through repeated laps', () => {
+    assert.equal(tourProgress(0), 0)
+    assert.equal(tourProgress(LAP), 0)
+    assert.equal(tourProgress(LAP * 1.5), 0.5)
     for (let ground of [grid, mobile]) {
       let home = overview(ground === mobile)
-      let lifts = createLifts(ground, ground === mobile)
-      let tour = mountainTour(lifts)
+      assert.deepEqual(mountainTour(home, 0), home)
       let last: Vector3 | undefined
-      let previousDistance = 0
-      for (let frame = 0; frame <= (INTRO + 2 * LAP + 1) * 30; frame++) {
+      for (let frame = 0; frame <= 2 * LAP * 30; frame++) {
         let time = frame / 30
-        let { az, el, dist, target } = tour(time, time, home.dist, 410)
+        let { az, el, dist, target } = mountainTour(home, tourProgress(time))
         let eye = new Vector3().setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
         if (last) assert.ok(eye.distanceTo(last) < 0.16, 'camera cut at ' + time)
         assert.ok(eye.y > ground.height(eye.x, eye.z), 'below terrain at ' + time)
-        assert.ok(dist >= previousDistance, 'zoomed back in at ' + time)
-        if (time > INTRO) {
-          assert.equal(dist, previousDistance)
-          assert.equal(dist, home.dist)
-        }
-        previousDistance = dist
+        assert.equal(dist, home.dist)
+        assert.ok(target.equals(home.target))
         last = eye
       }
-      lifts.dispose()
     }
   })
 
@@ -374,16 +357,14 @@ describe('Mount Mackenzie terrain', () => {
       assert.equal(stops.length, 12)
       assert.deepEqual(stops.filter(s => s.polygon).map(s => s.name), ['Snorkel Glades', 'Upper South Side', 'Tally-Ho Glades'])
       let { fov, portrait } = mountainLens(w, h, panel)
-      let home = overview(portrait)
-      let lifts = createLifts(terrain, terrain === mobile)
-      let tour = mountainTour(lifts)
+      let home = overview(portrait, panel)
       let camera = new PerspectiveCamera(fov, w / h, 0.03, 60)
       assert.equal(projectStop(stops, 0, camera, w, h), null)
       for (let stop of stops) {
         assert.ok(stop.start > (stops[stop.index - 1]?.end ?? 0))
         for (let fraction of [0.001, 0.15, 0.5, 0.85, 0.999]) {
           let t = MathUtils.lerp(stop.start, stop.end, fraction)
-          let { az, el, dist, target } = tour(INTRO + t * LAP, 0, home.dist, h)
+          let { az, el, dist, target } = mountainTour(home, t)
           camera.position.setFromSphericalCoords(dist, Math.PI / 2 - el, az).add(target)
           camera.lookAt(target)
           camera.updateMatrixWorld()
@@ -403,7 +384,6 @@ describe('Mount Mackenzie terrain', () => {
         }
       }
       assert.equal(projectStop(stops, 1, camera, w, h), null)
-      lifts.dispose()
     }
   })
 })

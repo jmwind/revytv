@@ -101,7 +101,7 @@ export function createSky() {
   return sky
 }
 
-// Break up the flat satellite canopy on the close gondola pass. Sample
+// Break up the flat satellite canopy when zoomed in. Sample
 // the winter image and trail mask on the GPU, with one draw for the grove.
 function canopy(data: Awaited<ReturnType<typeof loadMountain>>, local: THREE.Texture, overlay: { value: THREE.Texture }) {
   let geometry = new THREE.PlaneGeometry(1, 1)
@@ -275,14 +275,17 @@ export interface View {
   target: THREE.Vector3
 }
 
-export function overview(portrait: boolean): View {
+export function overview(portrait: boolean, panelHeight = 640): View {
+  // Look uphill between Ripper and the gondola, with Stoke at the skyline.
+  // Allow for the toolbars on short landscape screens.
+  let short = THREE.MathUtils.smoothstep(490 - panelHeight, 0, 115)
   return {
-    az: portrait ? -1.56 : -2.17, el: 0.203, dist: portrait ? 9.1 : 8.1,
-    target: new THREE.Vector3(-0.06, 0.94, 0.52),
+    az: -2.194, el: 0.477, dist: portrait ? 9.1 : 5.4 + 2.5 * short,
+    target: new THREE.Vector3(-0.06, 1.3 + 0.32 * short, 0.36),
   }
 }
 
-// Base the lens and initial bearing on the entire panel. A wrapping legend
+// Base the lens and initial framing on the entire panel. A wrapping legend
 // should crop the edges of the viewport without changing magnification.
 export function mountainLens(width: number, height: number, panelHeight: number) {
   let referenceHeight = Math.max(1, panelHeight - 36)
@@ -303,8 +306,7 @@ export const MIN_ZOOM_DIST = 1.25
 const MAX_ZOOM_DIST = 16
 
 export function zoomView(view: View, home: View, factor: number) {
-  // A visitor can take over inside the normal zoom limit during a close pass.
-  let dist = THREE.MathUtils.clamp(view.dist * factor, Math.min(view.dist, MIN_ZOOM_DIST), MAX_ZOOM_DIST)
+  let dist = THREE.MathUtils.clamp(view.dist * factor, MIN_ZOOM_DIST, MAX_ZOOM_DIST)
   // Keep local detail centred until we pull past the overview. Then gradually
   // bring the resort back into frame regardless of the last focus or pan.
   let start = Math.max(home.dist, view.dist)

@@ -312,18 +312,6 @@ export function createLifts(grid: Ground, lite = false) {
   }
   update(0)
 
-  // Lock onto the next uphill cabin just above Revelation Lodge. Pick it
-  // once, before the approach, so the camera never hops between carriers.
-  function followCabin(arrival: number) {
-    let { rope, speed, count } = circuits[0]!
-    let phase = Math.ceil((0.19 - arrival * speed) * count) / count
-    return (seconds: number) => {
-      let center = rope.getPointAt((seconds * speed + phase + 1) % 1)
-      center.y -= 0.046 * liftScale
-      return center
-    }
-  }
-
   // Project the animated silhouettes from the sun onto the existing snow
   // shader. No second terrain pass or shadow work when the camera alone moves.
   let lightView = new THREE.OrthographicCamera(-3.6, 3.6, 3.6, -3.6, 0.1, 20)
@@ -350,5 +338,5 @@ export function createLifts(grid: Ground, lite = false) {
     }
     material.dispose()
   }
-  return { group, update, followCabin, castShadows, shadow: shadow.texture, projection, dispose }
+  return { group, update, castShadows, shadow: shadow.texture, projection, dispose }
 }

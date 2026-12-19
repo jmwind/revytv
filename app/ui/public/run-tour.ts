@@ -1,65 +1,33 @@
 import * as THREE from './terrain-three.ts'
 
 import { SKI_RUNS } from './mackenzie-terrain.ts'
-import type { createLifts } from './mountain-lifts.ts'
 import type { View } from './mountain-scene.ts'
 import { latLonToXZ, type decodeHeights } from './terrain-data.ts'
 
-export const INTRO = 8
 export const LAP = 72
 
-// The cabin pass plays once. Only the wide circuit repeats.
-export function surveyProgress(seconds: number) {
-  return (seconds - INTRO) % LAP / LAP
-}
-
 export function tourProgress(seconds: number) {
-  return seconds < INTRO + LAP ? seconds / (INTRO + LAP) : surveyProgress(seconds)
+  return seconds % LAP / LAP
 }
 
-export function mountainTour(lifts: Pick<ReturnType<typeof createLifts>, 'followCabin'>) {
-  let cabin: ReturnType<typeof lifts.followCabin> | undefined
-  return (elapsed: number, motion: number, distance: number, height: number): View => {
-    let t = surveyProgress(elapsed)
-    // Leave room above the summit for the layer controls in short landscape views.
-    let clearance = THREE.MathUtils.clamp((350 - height) / 300, 0, 0.35)
-    let target = new THREE.Vector3(-0.45, 0.91 + clearance, 0.52)
-    let elevation = 0.25
-    if (t < 0) {
-      cabin ??= lifts.followCabin(motion)
-      // Ease out in log distance so the pullback feels smooth at cabin
-      // and mountain scale. Match orbital velocity at the end of the intro.
-      let progress = THREE.MathUtils.smoothstep(elapsed, 0.8, INTRO)
-      let start = 0.86
-      let dist = start * (distance / start) ** progress
-      return {
-        az: -Math.PI / 2 + Math.PI * INTRO / LAP * (1 - (elapsed / INTRO) ** 2),
-        el: THREE.MathUtils.lerp(-0.024, elevation, progress),
-        dist,
-        target: cabin(motion).lerp(target, (dist - start) / (distance - start)),
-      }
-    }
-
-    // Rise over the east side to look into the bowls without closing in.
-    // The bearing, elevation and focus all join smoothly across the lap seam.
-    let angle = t * 2 * Math.PI
-    let east = (1 - Math.cos(angle)) / 2
-    return {
-      az: -Math.PI / 2 - angle,
-      el: elevation + 0.42 * east,
-      dist: distance,
-      target,
-    }
+// Start at the reset view and rise over the back bowls. The radius stays
+// fixed and both angles join smoothly when the orbit repeats.
+export function mountainTour(home: View, progress: number): View {
+  let angle = progress * 2 * Math.PI
+  return {
+    az: home.az - angle,
+    el: home.el + 0.1 * (1 - Math.cos(angle)),
+    dist: home.dist,
+    target: home.target.clone(),
   }
 }
 
 // One spotlight per 30 degrees of the orbit, ordered by line of sight.
 // Pick the start of the mapped line where a name has multiple branches.
 const STOPS = [
-  { name: 'Snow Rodeo', area: 'Stoke Chair' },
-  { name: 'Snorkel Glades', area: 'Ripper Chair' },
-  { name: 'Vertigo Ridge', area: 'Upper mountain' },
   { name: 'Sally Alley', area: 'Ripper Chair' },
+  { name: 'Kill The Banker', area: 'Mid mountain' },
+  { name: 'Snorkel Glades', area: 'Ripper Chair' },
   { name: 'Mania', area: 'North Bowl' },
   { name: 'Powder Assault', area: 'North Bowl', startLat: 50.963 },
   { name: 'Greely Bowl', area: 'Back bowls', startLat: 50.9655 },
@@ -67,7 +35,8 @@ const STOPS = [
   { name: 'Tally-Ho Glades', area: 'South side' },
   { name: "Devil's Club", area: 'Stoke Chair' },
   { name: 'Pitch Black', area: 'Stoke Chair' },
-  { name: 'Kill The Banker', area: 'Mid mountain' },
+  { name: 'Vertigo Ridge', area: 'Upper mountain' },
+  { name: 'Snow Rodeo', area: 'Stoke Chair' },
 ]
 
 type Ground = ReturnType<typeof decodeHeights>

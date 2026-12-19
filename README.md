@@ -227,9 +227,9 @@ The yearly calendar JSON endpoint remains available.
 
 Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status**
 when available. **Zones** and **Slope 30°+** start off. Once half the map is visible,
-the flyover opens above midstation on the Revelation Gondola and pulls back over
-eight seconds. The camera then stays wide for repeating 72-second laps around
-Mount Mackenzie, highlighting 12 runs and areas from Snow Rodeo to Kill the Banker.
+the flyover opens on the upper mountain with Ripper on the left and the
+Revelation Gondola on the right. The camera holds that zoom through repeating
+72-second laps around Mount Mackenzie, highlighting 12 runs and areas.
 Reduced motion keeps autoplay off. Scroll away to suspend the tour. Tap the map
 to take control at the current angle, or choose **Pause** to freeze the scene.
 **Flyover** restarts the tour and **Reset view** returns to the overview.

@@ -1,6 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "api/webcam-schedule.ts": {
+      "maxDuration": 30,
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "webcam-snapshots", "maxDeliveries": 4, "retryAfterSeconds": 30 }
+      ]
+    },
     "api/index.js": {
       "includeFiles": "{{app,public}/**,tsconfig.json,package.json,node_modules/**}",
       "maxDuration": 30
@@ -9,9 +15,8 @@
   "crons": [{ "path": "/x", "schedule": "0 14 * * *" }],
   "schedules": {
     "webcam-snapshots": {
-      "schedule": "*/10 * * * *",
-      "path": "/api/webcams/capture",
-      "requestMethod": "POST"
+      "schedule": "1,21,41 * * * *",
+      "topic": "webcam-snapshots"
     }
   },
   "headers": [

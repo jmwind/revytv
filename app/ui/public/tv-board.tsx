@@ -1,7 +1,7 @@
 import { clientEntry, css, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { Arrow, WeatherIcon, summerKind, weatherKind } from './icons.tsx'
+import { Arrow, Snowflake, WeatherIcon, summerKind, weatherKind } from './icons.tsx'
 import type { ForecastDayLite } from './forecast-strip.tsx'
 import { freezingShort, trendOf } from './format.ts'
 import { Sparkline } from './sparkline.tsx'
@@ -20,6 +20,7 @@ export interface TickerItem {
 }
 
 export interface TvBoardProps {
+  conditions: boolean
   summer: boolean
   forecast: ForecastDayLite[]
   summerForecast: SummerDayLite[]
@@ -69,6 +70,23 @@ const style = css({
   pointerEvents: 'none',
   color: '#fff',
   textShadow: '0 1px 3px rgb(0 0 0 / 0.7)',
+  '@media (max-width: 820px), (max-height: 480px)': { display: 'none' },
+  '& .conditions': {
+    position: 'absolute', inset: '0 0 23vh', display: 'flex', flexDirection: 'column',
+    justifyContent: 'center', alignItems: 'center', gap: '3vh',
+    background: 'radial-gradient(ellipse at center, color-mix(in srgb, var(--route-on-dark) 20%, transparent), transparent 70%)',
+  },
+  '& .conditions h1': {
+    display: 'flex', alignItems: 'center', gap: '12px',
+    font: '500 clamp(28px, 4vw, 80px) var(--font-serif)',
+  },
+  '& .conditions svg': { color: 'var(--route-on-dark)', width: '0.85em', height: '0.85em' },
+  '& .conditions p, & .conditions dt': {
+    font: '500 clamp(12px, 1.1vw, 24px) var(--font-mono)', color: 'var(--route-on-dark)',
+    textTransform: 'uppercase', letterSpacing: '0.09em',
+  },
+  '& .conditions dl': { display: 'flex', gap: '2vw', margin: 0, textAlign: 'center' },
+  '& .conditions dd': { margin: 0, font: '600 clamp(24px, 3vw, 68px) var(--font-cond)' },
   '& .cams': {
     position: 'absolute',
     top: '18px',
@@ -207,7 +225,10 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
 
   handle.queueTask(() => {
     if (handle.signal.aborted) return
-    let timer = setInterval(() => refresh(handle.signal), REFRESH_MS)
+    let small = matchMedia('(max-width: 820px), (max-height: 480px)')
+    let timer = setInterval(() => {
+      if (!small.matches) refresh(handle.signal)
+    }, REFRESH_MS)
     handle.signal.addEventListener('abort', () => clearInterval(timer))
 
     if (handle.props.summer) {
@@ -231,12 +252,14 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
   })
 
   return () => {
-    let { summer, cams } = handle.props
+    let { summer, cams, conditions } = handle.props
+    let stats = conditions ? ticker.filter(t => ['New snow', '24 h', 'Base'].includes(t.label)) : []
     let left = cams.slice(0, 2)
     let right = cams.slice(2, 4)
     let cam = (c: { id: string; name: string; url: string }) => (
       <figure key={c.id} class={loaded.has(c.id) ? 'loaded' : undefined}>
         <img
+          loading="lazy"
           src={bustCache(c.url, stamp)}
           alt={`${c.name} webcam`}
           mix={on('load', () => {
@@ -250,6 +273,15 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
 
     return (
       <div class={summer ? 'summer' : undefined} mix={style}>
+        {conditions ? (
+          <div class="conditions">
+            <p>Revelstoke Mountain Resort</p>
+            <h1><Snowflake /> Truflake</h1>
+            {stats.length ? (
+              <dl>{stats.map(t => <div key={t.label}><dt>{t.label}</dt><dd>{t.value}</dd></div>)}</dl>
+            ) : null}
+          </div>
+        ) : null}
         <div class="cams left">{left.map(cam)}</div>
         <div class="cams right">{right.map(cam)}</div>
         <div class="board">

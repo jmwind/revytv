@@ -10,10 +10,10 @@ import { Nav } from '../app/ui/nav.tsx'
 import { bustCache, REFRESH_MS, WebcamGrid, WEBCAMS } from '../app/ui/public/webcams.tsx'
 
 describe('Dashboard loading', () => {
-  it('keeps the direct TV route out of the shared navigation', async () => {
+  it('links TV mode from the shared navigation', async () => {
     let html = await renderToString(jsx(Nav, { current: 'home' }))
     assert.equal(routes.tv.href(), '/tv')
-    assert.ok(!html.includes('href="/tv"'))
+    assert.ok(html.includes('href="/tv"'))
     assert.ok(html.includes('href="/audit"'))
   })
 

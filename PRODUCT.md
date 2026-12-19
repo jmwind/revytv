@@ -24,7 +24,7 @@ The resort's report is a snapshot. Truflake is the record: it stores every forec
 
 ## Operating Context
 
-Two scenes. One: a phone or laptop, checked at 6 am in bed and again at the desk, under whatever light the room has, so the dashboard must work in both light and dark. Two: a TV on a wall across a room, running for hours with a muted ski video behind live cameras, forecast, and a ticker; text there must read from the couch. Winter is the main season (resort opens early December, closes mid-April). A summer mode (May through October) swaps snow for base and alpine temperatures and bike videos.
+Two scenes. One: a phone or laptop, checked at 6 am in bed and again at the desk, under whatever light the room has, so the dashboard must work in both light and dark. Two: a TV on a wall across a room, running for hours with a muted ski video behind live cameras, forecast, and a ticker; text there must read from the couch. Winter is the main season (resort opens early December, closes mid-April). A summer mode (May through October) swaps snow for base and alpine temperatures. TV mode defaults to ten ski films. Each browser can save a custom playlist, including summer rides. The conditions-only view keeps YouTube off public screens.
 
 ## Capabilities and Constraints
 

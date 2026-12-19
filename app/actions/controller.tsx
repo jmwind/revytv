@@ -17,7 +17,7 @@ import { CalendarPage } from './calendar-page.tsx'
 import { loadShell, type Shell } from './document.tsx'
 import { HistoryPage } from './history-page.tsx'
 import { HomePage } from './home-page.tsx'
-import { TvPage } from './tv-page.tsx'
+import { TvEditPage, TvPage } from './tv-page.tsx'
 
 const NO_STORE = { headers: { 'Cache-Control': 'private, no-store' } }
 // All visitors see the same data. Reuse successful pages briefly at the
@@ -95,13 +95,23 @@ export default createController(routes, {
 
     async tv(context) {
       let params = context.url.searchParams
-      let summer = params.has('winter') ? false : params.has('summer') ? true : isSummerSeason()
+      let season = params.has('winter') ? 'winter' : params.has('summer') ? 'summer' : ''
+      let tvHref = routes.tv.href() + (season ? '?' + season : '')
+      let family = params.has('lem') || params.has('LEM')
+      if (family || params.has('edit')) {
+        return context.render(<TvEditPage shell={await loadShell()} tvHref={tvHref} family={family} />, NO_STORE)
+      }
+      let summer = season ? season === 'summer' : isSummerSeason()
       let [shell, report, summerForecast] = await Promise.all([
         loadShell(),
         summer ? Promise.resolve<Loaded<SnowReport>>({ value: null, error: null }) : attempt('snow report', getSnowReport),
         summer ? attempt('summer forecast', getSummerForecast) : Promise.resolve<Loaded<SummerForecast>>({ value: null, error: null }),
       ])
-      return context.render(<TvPage shell={shell} summer={summer} report={report} summerForecast={summerForecast} />, NO_STORE)
+      return context.render(
+        <TvPage shell={shell} summer={summer} report={report} summerForecast={summerForecast}
+          tvHref={tvHref} conditions={params.has('conditions')} />,
+        NO_STORE,
+      )
     },
 
     async history(context) {

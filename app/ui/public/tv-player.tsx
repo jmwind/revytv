@@ -2,34 +2,15 @@ import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { SnowLoader } from './icons.tsx'
-
-export interface Video {
-  id: string
-  title: string
-}
-
-export const WINTER_PLAYLIST: Video[] = [
-  { id: 'spJ5dqXi6ro', title: 'Big mountain' },
-  { id: 'BsbMhTEoQiM', title: 'Famillia Fernie 2010' },
-  { id: 'TPND631Dh-I', title: 'Famillia Spring Break 2010' },
-  { id: 'IRwZN2JvtYc', title: 'Famillia Heli NZ 2013' },
-]
-
-// Summer (May through October): Revelstoke freeride and big jumps.
-export const SUMMER_PLAYLIST: Video[] = [
-  { id: 'CPd9T_cZj7U', title: 'Best Jumps — Casey Brown' },
-  { id: '8Eh8XRvs1Kc', title: 'All Jump Trails POV' },
-  { id: 'AccoQ7NqSF8', title: 'Doomsday Jump Line' },
-  { id: 'hHgRi2iDS1w', title: 'Ultimate Frisbee POV' },
-]
+import { readPlaylist, SKI_FILMS } from './tv-playlist.ts'
 
 const TICKER_KEY = 'truflake-tv-ticker'
 
 interface YTPlayer {
   mute(): void
-  setLoop(loop: boolean): void
+  destroy(): void
   playVideo(): void
-  loadPlaylist(options: { playlist: string[]; index: number }): void
+  loadVideoById(id: string): void
   unloadModule(name: string): void
 }
 
@@ -76,6 +57,7 @@ const style = css({
     pointerEvents: 'none',
   },
   '& .menu': { position: 'absolute', top: '16px', right: '16px', zIndex: 20 },
+  '@media (max-width: 820px), (max-height: 480px)': { display: 'none' },
   '& .menu > button': {
     appearance: 'none',
     width: '36px',
@@ -95,12 +77,15 @@ const style = css({
     position: 'absolute',
     top: '44px',
     right: 0,
-    minWidth: '260px',
-    background: 'rgb(12 16 22 / 0.94)',
-    border: '1px solid rgb(255 255 255 / 0.14)',
+    width: '350px',
+    maxHeight: 'calc(100dvh - 76px)',
+    overflowY: 'auto',
+    overflowWrap: 'anywhere',
+    background: 'var(--panel)',
+    border: '1px solid var(--rule)',
     borderRadius: 'var(--radius-m)',
     padding: '6px',
-    color: '#e8ebef',
+    color: 'var(--ink)',
     fontSize: '14px',
     display: 'none',
   },
@@ -120,26 +105,31 @@ const style = css({
     textDecoration: 'none',
     cursor: 'pointer',
   },
-  '& .list button:hover, & .list a:hover': { background: 'rgb(255 255 255 / 0.08)' },
+  '& .list button:hover, & .list a:hover': { background: 'var(--route-soft)' },
   '& .list button[aria-current="true"]': { color: 'var(--route)' },
-  '& .list button[aria-current="true"] .n': { background: 'var(--route)', color: '#0f141c' },
+  '& .list button[aria-current="true"] .n': { background: 'var(--route)', color: 'var(--route-ink)' },
   '& .list .n': {
+    flexShrink: 0,
     width: '20px',
     height: '20px',
     borderRadius: 'var(--radius-s)',
-    background: 'rgb(255 255 255 / 0.12)',
+    background: 'var(--panel-2)',
     display: 'grid',
     placeItems: 'center',
     fontSize: '11px',
     fontWeight: 600,
   },
-  '& .list hr': { border: 0, borderTop: '1px solid rgb(255 255 255 / 0.12)', margin: '6px 0' },
-  '& .list .group': { padding: '6px 10px 2px', fontSize: '11px', color: 'rgb(255 255 255 / 0.5)', textTransform: 'uppercase', letterSpacing: '0.06em' },
+  '& .list hr': { border: 0, borderTop: '1px solid var(--rule)', margin: '6px 0' },
+  '& .list .group': { padding: '6px 10px 2px', fontSize: '11px', color: 'var(--ink-2)', textTransform: 'uppercase', letterSpacing: '0.06em' },
 })
 
-export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: Handle<{ playlist: Video[] }>) {
+export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: Handle<{ editHref: string; conditions: boolean; switchHref: string }>) {
   let player: YTPlayer | null = null
+  let { conditions, editHref, switchHref } = handle.props
+  let playlist = SKI_FILMS
   let current = 0
+  let failures = 0
+  let ready = false
   let menuOpen = false
   let tickerHidden = false
   let frame: HTMLDivElement | undefined
@@ -153,9 +143,21 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
     handle.update()
   }
 
-  let ids = (start: number) => {
-    let all = handle.props.playlist.map((v) => v.id)
-    return [...all.slice(start), ...all.slice(0, start)]
+  function play(index: number) {
+    current = index
+    startup = 'loading'
+    clearTimeout(timer)
+    timer = setTimeout(skipUnavailable, 45_000)
+    if (ready) player?.loadVideoById(playlist[index]!.id)
+    handle.update()
+  }
+
+  // Advance explicitly so single-video queues loop and unavailable clips
+  // can't strand a display. Stop after one full pass of failures.
+  function skipUnavailable() {
+    if (handle.signal.aborted || startup === 'failed') return
+    if (++failures >= playlist.length) finishStartup('failed')
+    else play((current + 1) % playlist.length)
   }
 
   // The captions module loads after playback starts, so this runs on every state change.
@@ -168,29 +170,27 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
 
   let createPlayer = () => {
     if (handle.signal.aborted || !window.YT || !frame) return
-    let list = ids(current)
     let host = document.createElement('div')
     frame.replaceChildren(host)
     player = new window.YT.Player(host, {
       host: 'https://www.youtube-nocookie.com',
       width: '100%',
       height: '100%',
-      videoId: list[0],
+      videoId: playlist[current]!.id,
       playerVars: {
         autoplay: 1,
         mute: 1,
         controls: 0,
-        loop: 1,
         cc_load_policy: 0,
         iv_load_policy: 3,
         rel: 0,
         playsinline: 1,
-        playlist: list.slice(1).join(','),
       },
       events: {
         onReady: (e) => {
           e.target.mute()
-          e.target.setLoop(true)
+          ready = true
+          if (current) e.target.loadVideoById(playlist[current]!.id)
           hideCaptions()
           e.target.playVideo()
         },
@@ -198,9 +198,13 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
         onStateChange: (event) => {
           hideCaptions()
           // Wait for playback. The player can be ready while still buffering.
-          if (event.data === 1) finishStartup('playing')
+          if (event.data === 1) {
+            failures = 0
+            finishStartup('playing')
+          }
+          if (event.data === 0) play((current + 1) % playlist.length)
         },
-        onError: () => finishStartup('failed'),
+        onError: skipUnavailable,
       },
     })
   }
@@ -209,16 +213,9 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
     document.body.dataset.ticker = tickerHidden ? 'hidden' : 'show'
   }
 
-  handle.queueTask(() => {
-    if (handle.signal.aborted) return
-    try {
-      tickerHidden = localStorage.getItem(TICKER_KEY) === 'hidden'
-    } catch {}
-    applyTicker()
-    handle.update()
+  function startPlayer() {
+    timer = setTimeout(() => ready ? skipUnavailable() : finishStartup('failed'), 45_000)
 
-    timer = setTimeout(() => finishStartup('failed'), 45_000)
-    handle.signal.addEventListener('abort', () => clearTimeout(timer))
     if (window.YT?.Player) {
       createPlayer()
     } else {
@@ -231,6 +228,25 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
         document.head.appendChild(tag)
       }
     }
+  }
+
+  handle.queueTask(() => {
+    if (handle.signal.aborted) return
+    try {
+      tickerHidden = localStorage.getItem(TICKER_KEY) === 'hidden'
+    } catch {}
+    applyTicker()
+    if (!conditions) {
+      playlist = readPlaylist()
+      let small = matchMedia('(max-width: 820px), (max-height: 480px)')
+      if (small.matches) small.addEventListener('change', startPlayer, { once: true, signal: handle.signal })
+      else startPlayer()
+      handle.signal.addEventListener('abort', () => {
+        clearTimeout(timer)
+        player?.destroy()
+      })
+    }
+    handle.update()
 
     document.addEventListener(
       'click',
@@ -246,20 +262,10 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
 
   let menuEl: HTMLDivElement | undefined
 
-  let play = (index: number) => {
-    current = index
-    player?.loadPlaylist({ playlist: ids(index), index: 0 })
-    player?.setLoop(true)
-    player?.mute()
-    hideCaptions()
-    menuOpen = false
-    handle.update()
-  }
-
   return () => (
     <div mix={style}>
       <div class="frame" aria-hidden="true" mix={ref((node) => (frame = node))}></div>
-      {startup !== 'playing' ? (
+      {!conditions && startup !== 'playing' ? (
         <div class="video-status">
           {startup === 'failed'
             ? <span role="status">Video unavailable</span>
@@ -282,9 +288,15 @@ export const TvPlayer = clientEntry(import.meta.url, function TvPlayer(handle: H
           </svg>
         </button>
         <div class="list" role="menu">
-          <div class="group">Video</div>
-          {handle.props.playlist.map((video, i) => (
-            <button key={video.id} type="button" role="menuitem" aria-current={i === current ? 'true' : undefined} mix={on('click', () => play(i))}>
+          <a href={switchHref} role="menuitem">{conditions ? 'Play YouTube videos' : 'Conditions only · no YouTube'}</a>
+          {!conditions ? <a href={editHref} role="menuitem">Edit playlist</a> : null}
+          {!conditions ? <div class="group">Play video</div> : null}
+          {!conditions && playlist.map((video, i) => (
+            <button key={video.id} type="button" role="menuitem" aria-current={i === current ? 'true' : undefined} mix={on('click', () => {
+              menuOpen = false
+              failures = 0
+              play(i)
+            })}>
               <span class="n">{i + 1}</span>
               {video.title}
             </button>

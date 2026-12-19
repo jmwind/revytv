@@ -4,10 +4,11 @@ import type { Handle, RemixNode } from 'remix/component'
 import { routes } from '../routes.ts'
 import { Snowflake } from './public/icons.tsx'
 
-export type NavKey = 'home' | 'history' | 'audit' | 'about' | 'feedback' | 'alerts'
+export type NavKey = 'home' | 'tv' | 'history' | 'audit' | 'about' | 'feedback' | 'alerts'
 
 const items: Array<{ key: NavKey; label: string; href: string }> = [
   { key: 'home', label: 'Now', href: routes.home.href() },
+  { key: 'tv', label: 'TV mode', href: routes.tv.href() },
   { key: 'history', label: 'Seasons', href: routes.history.href() },
   { key: 'audit', label: 'Audit', href: routes.audit.href() },
   { key: 'about', label: 'About', href: routes.about.href() },
@@ -115,15 +116,15 @@ const barStyle = css({
     background: 'var(--route-soft)',
   },
   '& .alerts:hover, & .alerts[aria-current]': { background: 'var(--route)', color: 'var(--route-ink)' },
-  '@media (max-width: 1220px)': {
+  '@media (max-width: 1320px)': {
     '& .datum': { display: 'none' },
   },
-  '@media (max-width: 1000px)': {
+  '@media (max-width: 1100px)': {
     gap: '12px',
     '& .brand .sub': { display: 'none' },
   },
   // Phones: brand and freshness on the first row, the links on their own row below.
-  '@media (max-width: 820px)': {
+  '@media (max-width: 940px)': {
     flexWrap: 'wrap',
     gap: '4px 16px',
     padding: '10px 0 0',

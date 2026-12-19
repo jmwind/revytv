@@ -4,15 +4,19 @@ import type { Handle } from 'remix/component'
 import { routes } from '../routes.ts'
 import type { SnowReport } from '../server/snow-report.ts'
 import type { SummerForecast } from '../server/summer-forecast.ts'
+import { Nav } from '../ui/nav.tsx'
 import { Snowflake } from '../ui/public/icons.tsx'
 import { TvBoard, tickerItems } from '../ui/public/tv-board.tsx'
-import { SUMMER_PLAYLIST, TvPlayer, WINTER_PLAYLIST } from '../ui/public/tv-player.tsx'
+import { TvEditor } from '../ui/public/tv-editor.tsx'
+import { TvPlayer } from '../ui/public/tv-player.tsx'
 import { WEBCAMS } from '../ui/public/webcams.tsx'
 import type { Loaded } from './controller.tsx'
 import { Document, type Shell } from './document.tsx'
 
 export interface TvPageProps {
   shell: Shell
+  tvHref: string
+  conditions: boolean
   summer: boolean
   report: Loaded<SnowReport>
   summerForecast: Loaded<SummerForecast>
@@ -50,21 +54,43 @@ const style = css({
     textDecoration: 'none',
     fontWeight: 600,
   },
+  '& .small-screen .back': { color: 'var(--route)', background: 'none', marginTop: 0 },
   '@media (max-width: 820px), (max-height: 480px)': {
     '& .small-screen': { display: 'flex' },
   },
 })
 
+// This unlisted shortcut is a convenience, not authentication. Keep the
+// collection server-side so other visitors never download its video IDs.
+const familyVideos = [
+  { id: 'BsbMhTEoQiM', title: 'Fernie · 2010' },
+  { id: 'TPND631Dh-I', title: 'Spring break · 2010' },
+  { id: 'IRwZN2JvtYc', title: 'Heli skiing in New Zealand · 2013' },
+]
+
+export function TvEditPage(handle: Handle<{ shell: Shell; tvHref: string; family: boolean }>) {
+  return () => (
+    <Document shell={handle.props.shell} path="/tv" title="Edit TV playlist · Truflake" head={<meta name="robots" content="noindex" />}>
+      <div class="page">
+        <Nav current="tv" />
+        <TvEditor tvHref={handle.props.tvHref} family={handle.props.family ? familyVideos : []} />
+      </div>
+    </Document>
+  )
+}
+
 // TV mode: muted ski video, four cameras, the forecast on a scrim, and a ticker. Designed for a wall.
 export function TvPage(handle: Handle<TvPageProps>) {
   return () => {
-    let { shell, summer, report, summerForecast } = handle.props
+    let { shell, summer, report, summerForecast, tvHref, conditions } = handle.props
+    let query = tvHref + (tvHref.includes('?') ? '&' : '?')
     let r = report.value
     return (
-      <Document shell={shell} path="/tv" title="TV mode · Truflake" bodyClass="tv" head={<meta name="robots" content="noindex" />}>
+      <Document shell={shell} path="/tv" title="TV mode · Truflake" bodyClass="tv" description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
         <main mix={style} aria-label="TV mode">
-          <TvPlayer playlist={summer ? SUMMER_PLAYLIST : WINTER_PLAYLIST} />
+          <TvPlayer editHref={query + 'edit'} conditions={conditions} switchHref={conditions ? tvHref : query + 'conditions'} />
           <TvBoard
+            conditions={conditions}
             summer={summer}
             forecast={
               r
@@ -97,8 +123,9 @@ export function TvPage(handle: Handle<TvPageProps>) {
           <div class="small-screen">
             <Snowflake size={40} />
             <h1>TV mode wants a big screen</h1>
-            <p>This view is laid out for a television across the room. On a phone, the dashboard has everything.</p>
-            <a href={routes.home.href()}>Open the dashboard</a>
+            <p>Open TV mode on a large screen for Revelstoke webcams and the forecast. Playlists stay in the browser where you save them.</p>
+            <a href={query + 'edit'}>Edit playlist</a>
+            <a class="back" href={routes.home.href()}>Open the dashboard</a>
           </div>
         </main>
       </Document>

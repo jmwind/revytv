@@ -8,8 +8,14 @@ Free, no accounts.
 ## Pages
 
 - `/` — the dashboard
-- `/tv` — TV mode is unlisted and accessible by direct link. Summer mode (May–Oct) switches to
-  temperatures and bike videos; force it with `/tv?summer` or `/tv?winter`.
+- `/tv` — TV mode loops ten muted ski films behind the webcams and forecast. Summer mode
+  (May–Oct) shows temperatures. Force the season with `/tv?summer` or `/tv?winter`.
+- `/tv?edit` — edit the play order, add YouTube links or choose summer rides. Save in the
+  TV browser to keep the same playlist across visits and seasons. Restore the ten films
+  and save to remove the local override.
+- `/tv?conditions` — bookmark this view for webcams, snow and weather without loading
+  YouTube. [YouTube’s terms](https://www.youtube.com/static?template=terms) prohibit
+  public screenings.
 - `/history` — this season against the historical range, with every season toggleable
 - `/audit` — forecast audit with one to eight days of lead time. Old calendar links redirect here.
 - `/feedback` — public ideas, search and anonymous upvotes

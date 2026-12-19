@@ -36,6 +36,18 @@ describe('TV layout', () => {
     }
   })
 
+  it('places all four Classic Small webcams in a low row above a slimmer forecast and the Classic ticker', () => {
+    let small = layoutPresets(defaults).find(p => p.name === 'Classic Small')!.layout
+    let cameras = small.layers.filter(l => WEBCAMS.some(cam => cam.id === l.id))
+    let forecast = small.layers.find(l => l.id === 'forecast')!
+    let ticker = small.layers.find(l => l.id === 'ticker')!
+    assert.equal(cameras.length, 4)
+    assert.ok(cameras.every(l => l.visible && l.y === cameras[0]!.y && l.y >= 50 && l.y + l.h <= forecast.y))
+    assert.ok(forecast.h < defaults.layers.find(l => l.id === 'forecast')!.h)
+    assert.equal(forecast.y + forecast.h, ticker.y)
+    assert.deepEqual(ticker, defaults.layers.find(l => l.id === 'ticker'))
+  })
+
   it('keeps the new presets clear of overlaps even with the mountain summary', () => {
     for (let { layout } of layoutPresets(defaults).slice(1)) {
       let visible = layout.layers.filter(l => l.visible)

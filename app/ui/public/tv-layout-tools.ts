@@ -102,9 +102,12 @@ const compositions: Composition[] = [
     periods: 5, compact: true,
   },
   {
-    name: 'Forecast', cameras: { gnorm: [3, 11, 23, 23] },
-    summary: [31, 10, 43, 25], weather: [3, 38, 94, 59], ticker: [0, 0, 100, 8],
-    periods: 8, rows: 2,
+    name: 'Classic Small', cameras: {
+      gnorm: [5.5, 54, 21.5, 21.5], kpmc: [28, 54, 21.5, 21.5],
+      ripper: [50.5, 54, 21.5, 21.5], pvwk: [73, 54, 21.5, 21.5],
+    },
+    summary: [30, 12, 40, 30], weather: [0, 77, 100, 17.5], ticker: [0, 94.5, 100, 5.5],
+    periods: 10, compact: true, fade: true,
   },
   {
     name: 'Camera wall', cameras: {

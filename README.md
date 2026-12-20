@@ -259,12 +259,20 @@ The north-up map shows your heading in red, your track in blue, runs in
 white and lifts in gold. Tap it to switch between nearby terrain and the
 whole mountain. Choose **Pause → New drop** to start somewhere else.
 
-Dodge tree trunks and crossing bears to keep a Free ski lap alive. Earn two
-points per vertical metre, 100 per second of landed airtime and 250 per
-bear dodged. Scored jumps require 18 m between landings and a moving
-touchdown. Reach the 560 m base contour after descending at least 25 m
-for a 1,000-point bonus. **Ride up** starts a new lap from the Stoke.
-A crash gives you a retry at the same drop.
+Follow the gold stars in Free ski to find snow kickers and cliff drops.
+Ride over the lip for automatic takeoff, or carve around it. Jump again in
+midair for a backflip, hold tuck as you jump again for a frontflip, or steer
+as you jump again for a 360. Chain rotations while you have enough air.
+These tricks also work in Race and the downhill chapter of Pow Heist.
+
+Stars earn 50 points and each vertical metre earns two. Landings earn 100
+points per second of airtime plus 300 per rotation and 400 for a cliff.
+Land at speed at least 6 m after your previous scored landing. Link opposite
+turns for 125, dodge a bear for 250 or jump over it for 1,000. Link those
+moves and landings within six seconds to build a multiplier up to 5×.
+Reach the 560 m base contour after descending at least 25 m for a 1,000-point
+bonus. **Ride up** starts a new lap from the Stoke. A crash gives you a retry
+at the same drop.
 
 For timed courses, choose **Race**, pick Hollywood, Greely Bowl or Snow Rodeo
 and select **Drop in**. Each missed gate adds three seconds. Best adjusted

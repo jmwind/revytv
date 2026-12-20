@@ -126,6 +126,8 @@ export function riderState() {
     next: 0,
     hits: 0,
     air: 0,
+    lip: 0,
+    trick: { move: '', queued: '', progress: 0, direction: 1, flips: 0, spins: 0, name: '' },
     verticalSpeed: 0,
     impact: 0,
     airTime: 0,
@@ -138,7 +140,7 @@ export function riderState() {
 export function descent(course: Course, powder = false) {
   let state = riderState()
   function step(dt: number, input: Controls) {
-    if (state.finished) return
+    if (state.finished || dt <= 0) return
     let p = state
     let before = course.height(p.s, p.x)
     let grade = clamp((course.height(p.s - 3, p.x) - course.height(p.s + 3, p.x)) / 6, 0.08, 0.8)
@@ -173,7 +175,7 @@ export function descent(course: Course, powder = false) {
       p.edge = 0
       p.speed = Math.max(2.5, p.speed * 0.72)
     }
-    if (!grounded || (input.jump && p.impact === 0)) flight(p, dt, before - course.height(p.s, p.x))
+    if (!grounded || (input.jump && p.impact === 0)) flight(p, dt, before - course.height(p.s, p.x), input)
     p.maxSpeed = Math.max(p.speed, p.maxSpeed)
     let gate = course.gates[p.next]
     if (gate && p.s >= gate.s) {
@@ -186,13 +188,62 @@ export function descent(course: Course, powder = false) {
 }
 export type Rider = ReturnType<typeof descent>['state']
 
-export function flight(p: Rider, dt: number, drop: number) {
+// A second jump press is a trick request, never another vertical impulse.
+// Use closing speed relative to the slope so a steeper landing gives the
+// rider more time. Only bank rotations that actually finish before contact.
+export function flight(p: Rider, dt: number, drop: number, input: Controls, landing = 0) {
+  let t = p.trick
+  if (!p.airTime) {
+    t.move = t.queued = t.name = ''
+    t.progress = t.flips = t.spins = 0
+  } else if (input.jump) {
+    t.queued =
+      Math.abs(input.steer) > 0.28
+        ? input.steer < 0
+          ? 'Left 360'
+          : 'Right 360'
+        : input.tuck
+          ? 'Frontflip'
+          : 'Backflip'
+  }
+  let speed = p.verticalSpeed + drop / dt
+  let remaining = (speed + Math.sqrt(speed * speed + 19.62 * p.air)) / 9.81
+  if (!t.move && t.queued) {
+    if (remaining > 0.39) {
+      t.move = t.queued
+      t.direction = t.move === 'Frontflip' || t.move === 'Right 360' ? -1 : 1
+      t.progress = 0
+    }
+    t.queued = ''
+  }
+  if (t.move) {
+    t.progress += dt * Math.max(1 / 0.78, (1 - t.progress) / Math.max(0.045, remaining - 0.08))
+    if (t.progress >= 1) {
+      if (t.move.endsWith('360')) t.spins++
+      else t.flips++
+      t.name = t.name && t.name !== t.move ? 'Mixed air' : t.move
+      t.move = ''
+      t.progress = 0
+    }
+  }
   p.airTime += dt
   p.air += drop + p.verticalSpeed * dt - 4.905 * dt * dt
   p.verticalSpeed -= 9.81 * dt
-  if (p.air <= 0) {
+  if (p.air <= landing) {
+    p.lip = landing
     p.longest = Math.max(p.longest, p.airTime)
+    t.move = t.queued = ''
+    t.progress = 0
     p.air = p.verticalSpeed = 0
     p.impact = 1
   }
+}
+
+export function trickName(p: Rider) {
+  let t = p.trick
+  let n = t.flips + t.spins + Number(!!t.move)
+  let label = t.move && t.name && t.move !== t.name ? 'Mixed air' : t.move || t.name
+  if (n < 2) return label
+  if (label.endsWith('360')) return n * 360 + '° spin'
+  return (n === 2 ? 'Double ' : n === 3 ? 'Triple ' : n + '× ') + label.toLowerCase()
 }

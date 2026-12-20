@@ -3,6 +3,8 @@ import type { Grid, Rider } from './ski-course.ts'
 import { treeMesh } from './ski-forest.ts'
 import { snowHeight, type Drop } from './ski-free.ts'
 import { challenge } from './ski-challenge.ts'
+import { halfWidth, profile, runIn, type Park } from './ski-park.ts'
+import { modelParts } from './mountain-lifts.ts'
 import { grizzly } from './ski-bear.ts'
 import { RESORT_LIFTS } from './mackenzie-terrain.ts'
 import { latLonToXZ } from './terrain-data.ts'
@@ -30,7 +32,7 @@ export function freeMountain(
         if (trunk && (x - trunk.x) ** 2 + (z - trunk.z) ** 2 < 1.35 ** 2) return trunk
       }
   }
-  let run = challenge(height, drop, treeAt, powder)
+  let run = challenge(height, drop, treeAt, powder, true)
   function restart() {
     if (run.result.ending === 'base') {
       let stoke = RESORT_LIFTS.find((l) => l.name === 'The Stoke')!
@@ -38,7 +40,7 @@ export function freeMountain(
       drop = { x: x * 1000, z: z * 1000 }
     }
     map.reset()
-    run = challenge(height, drop, treeAt, powder)
+    run = challenge(height, drop, treeAt, powder, true)
     return run
   }
   function mount(atlas: T.CanvasTexture, shadow: T.Texture, lightView: T.Matrix4) {
@@ -67,6 +69,10 @@ export function freeMountain(
     trees.instanceMatrix.setUsage(T.DynamicDrawUsage)
     let tree = new T.Matrix4()
     let bear = grizzly()
+    let stunts = stuntLine(run.park!, height)
+    let wildlife = new T.Group().add(bear.root, stunts.group)
+    // Reserve the first run-in and landing, even on a drop inside the glades.
+    let { dx: alongX, dz: alongZ } = run.park!.jump
     function woods(cx: number, cz: number) {
       trunks.clear()
       let n = 0
@@ -86,6 +92,9 @@ export function freeMountain(
           }
           let x = a + (rnd() - 0.5) * step * 0.88,
             z = b + (rnd() - 0.5) * step * 0.88
+          let along = (x - drop.x) * alongX + (z - drop.z) * alongZ
+          let across = (x - drop.x) * alongZ - (z - drop.z) * alongX
+          if (along > 0 && along < 81 && Math.abs(across) < 6) continue
           if (rnd() > map.cover(x, z) || (x - drop.x) ** 2 + (z - drop.z) ** 2 < 25) continue
           let y = height(x, z)
           let h = (6 + 16 * rnd()) * (1 - T.MathUtils.smoothstep(y, 1350, 1700))
@@ -115,6 +124,7 @@ export function freeMountain(
     function update(p: Rider) {
       trees.material.uniforms.skier!.value.set(p.x, p.z)
       bear.update(run.bear, height)
+      stunts.update(p)
       if (Math.abs(p.x - lastX) > 11 || Math.abs(p.z - lastZ) > 11) {
         lastX = Math.round(p.x / 8) * 8
         lastZ = Math.round(p.z / 8) * 8
@@ -152,7 +162,7 @@ export function freeMountain(
         if (k >= 0 && k <= 16) cuts[k] = x * ax + z * az
       }
     }
-    return { field, trees, shade, noise, update, wildlife: bear.root }
+    return { field, trees, shade, noise, update, wildlife }
   }
   return {
     height,
@@ -167,3 +177,115 @@ export function freeMountain(
   }
 }
 export type FreeMountain = ReturnType<typeof freeMountain>
+
+// A single reusable mesh follows each new world-space takeoff. Sample the
+// same run-in curve as the physics along its length, including on traverses.
+function stuntLine(park: Park, height: ReturnType<typeof snowHeight>) {
+  let group = new T.Group()
+  let body = new T.BoxGeometry(halfWidth * 2, 1, runIn, 12, 1, 24)
+  let pos = body.getAttribute('position')
+  let local = pos.array.slice()
+  body.setAttribute('local', new T.BufferAttribute(local, 3))
+  let ramp = new T.Mesh(
+    body,
+    new T.ShaderMaterial({
+      vertexShader: `attribute vec3 local; varying vec3 q;varying vec3 n;
+    void main(){q=local;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec3 q,n;
+    void main(){
+      float x=abs(q.x);
+      float grit=fract(sin(dot(floor(q.xz*46.),vec2(37.1,12.8)))*4375.3);
+      vec3 c=mix(vec3(.63,.79,.95),vec3(.98,1.,1.),.55+.24*sin(q.z*.6)+.18*grit);
+      if(q.y<.499){
+        float seam=fract(q.y*7.+.56*sin(q.x*2.3)+.2*grit);
+        c=mix(vec3(.13,.18,.26),vec3(.35,.39,.45),seam);
+        if(q.y>.29)c=vec3(.76,.85,.97);
+      } else {
+        float stripe=q.z-.53*x;
+        float chevron=1.-smoothstep(.24,.3,abs(mod(stripe+.8,1.85)-.925));
+        if(x>3.85 || q.z< -5.76)c=vec3(.03,.31,.69);
+        else if(x>3.7)c=vec3(.16,.91,1.);
+        else if(x<2.4 && stripe<1.45 && stripe> -4.3)c=mix(c,vec3(.025,.45,.95),chevron);
+      }
+      gl_FragColor=vec4(c*(.9+.1*n.y),1.);
+    }`,
+    }),
+  )
+  ramp.frustumCulled = false
+  group.add(ramp)
+  let posts = modelParts()
+  for (let side of [-1, 1]) {
+    let x = side * halfWidth
+    posts.box(0x173355, 0.089, 2.7, 0.089, new T.Vector3(x, 0.99, 0))
+    posts.box(0xffb51c, 1.05, 1.53, 0.07, new T.Vector3(x + side * 0.53, 1.58, 0))
+    for (let sign of [-1, 1])
+      posts.add(
+        new T.BoxGeometry(0.45, 0.135, 0.09).rotateZ(-sign * 0.68),
+        0x132341,
+        new T.Vector3(x + side * 0.53 + sign * 0.16, 1.56, 0),
+      )
+  }
+  let flags = new T.Mesh(posts.build(), new T.MeshPhongMaterial({ vertexColors: true }))
+  group.add(flags)
+  // Gold, bevelled five-point pickups. The halos and faces share one draw.
+  let stars = new T.InstancedMesh(
+    new T.PlaneGeometry(2.45, 2.45),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 q;void main(){
+      q=uv*2.-1.;
+      vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      p.xy+=position.xy; gl_Position=projectionMatrix*p;
+    }`,
+      uniforms: { clock: { value: 0 } },
+      fragmentShader: `varying vec2 q;uniform float clock;
+    void main(){
+      vec2 p=q;p.x*=1.+.25*sin(clock*4.);
+      float a=atan(p.x,p.y);
+      float w=abs(mod(a+.6283185,1.256637)-.6283185);
+      float r=length(p);
+      float edge=r*(cos(w)+sin(w)*1.375);
+      float glow=pow(max(0.,1.-length(q)),2.);
+      vec3 gold=mix(vec3(1.,.47,.015),vec3(1.,.99,.33),.6+.43*p.y+.16*sin(5.*a));
+      if(edge>.54)gold=vec3(1.,.96,.67);
+      if(edge>.625)gold=vec3(.81,.36,.015);
+      float face=1.-smoothstep(.68,.72,edge);
+      gl_FragColor=vec4(mix(vec3(1.,.72,.13),gold,face),max(face,glow*.95));
+    }`,
+    }),
+    park.stars.length,
+  )
+  stars.frustumCulled = false
+  group.add(stars)
+  let serial = -1,
+    m = new T.Matrix4()
+  function update(p: Rider) {
+    let j = park.jump
+    group.visible = j.active
+    if (!j.active) return
+    if (serial !== j.serial) {
+      serial = j.serial
+      for (let i = 0; i < pos.count; i++) {
+        let across = local[3 * i]!,
+          distance = local[3 * i + 2]! + runIn / 2
+        let x = j.x - j.dx * distance - j.dz * across
+        let z = j.z - j.dz * distance + j.dx * across
+        pos.setXYZ(i, x, height(x, z) + (local[3 * i + 1]! > 0 ? profile(distance, j.rise) + 0.055 : -0.4), z)
+      }
+      pos.needsUpdate = true
+      body.computeVertexNormals()
+      flags.position.set(j.x, height(j.x, j.z) + j.rise, j.z)
+      flags.rotation.y = Math.atan2(-j.dx, -j.dz)
+      let left = height(j.x + j.dz * halfWidth, j.z - j.dx * halfWidth)
+      let right = height(j.x - j.dz * halfWidth, j.z + j.dx * halfWidth)
+      flags.rotation.z = Math.atan2(right - left, halfWidth * 2)
+    }
+    stars.material.uniforms.clock!.value = p.time
+    let count = 0
+    for (let s of park.stars) if (s.visible) stars.setMatrixAt(count++, m.makeTranslation(s.x, s.y, s.z))
+    stars.count = count
+    stars.instanceMatrix.needsUpdate = true
+  }
+  return { group, update }
+}

@@ -5,7 +5,7 @@ import * as assert from 'remix/assert'
 
 import { decodeHeights, latLonToXZ, RELIEF } from '../app/ui/public/terrain-data.ts'
 import { SKI_RUNS, ZONE_COORDS } from '../app/ui/public/mackenzie-terrain.ts'
-import { buildCourse, descent, routes } from '../app/ui/public/ski-course.ts'
+import { buildCourse, descent, routes, trickName } from '../app/ui/public/ski-course.ts'
 import { freeDescent, snowHeight, east, south } from '../app/ui/public/ski-free.ts'
 import { challenge } from '../app/ui/public/ski-challenge.ts'
 import { skiStick } from '../app/ui/public/ski-touch.ts'
@@ -197,7 +197,7 @@ describe('Free ski', () => {
         run.step(1 / 120, {
           steer: action === 'turn' && active && age < 0.35 ? 1 : 0,
           brake: action === 'brake' && active,
-          jump: action === 'jump' && age > 2.4 && age < 2.42,
+          jump: action === 'jump' && age <= 2.4 && age + 1 / 120 > 2.4,
           tuck: false,
         })
       }
@@ -207,8 +207,10 @@ describe('Free ski', () => {
         assert.equal(run.result.dodges, 0)
       } else {
         assert.ok(!run.state.finished)
-        assert.equal(run.result.dodges, 1)
-        assert.equal(run.result.bonus, 250 + Math.round(100 * run.state.longest))
+        let vault = action === 'jump'
+        assert.equal(run.result.dodges, vault ? 0 : 1)
+        assert.equal(run.result.vaults, vault ? 1 : 0)
+        assert.equal(run.result.bonus, (vault ? 1000 : 250) + Math.round(100 * run.state.longest))
       }
     }
   })
@@ -273,5 +275,87 @@ describe('Free ski', () => {
         assert.ok(state.time < 1)
       }
     }
+  })
+})
+
+describe('Freestyle', () => {
+  const dt = 1 / 120
+  let height = (x: number, z: number) => 1200 + z * 0.4
+  function play() {
+    return challenge(height, { x: 0, z: 0 }, () => undefined, false, true)
+  }
+
+  it('rotates in both directions without adding another takeoff impulse or steering the trajectory', () => {
+    for (let [move, steer, tuck] of [
+      ['Backflip', 0, false],
+      ['Frontflip', 0, true],
+      ['Left 360', -1, false],
+      ['Right 360', 1, false],
+    ] as const) {
+      let skier = descent(course),
+        plain = descent(course)
+      for (let tick = 0; tick < 200; tick++) {
+        skier.step(dt, {
+          ...neutral,
+          steer: tick === 17 ? steer : 0,
+          tuck: tick === 17 && tuck,
+          jump: tick === 0 || tick === 17,
+        })
+        plain.step(dt, { ...neutral, jump: tick === 0 })
+        assert.equal(skier.state.air, plain.state.air)
+        assert.equal(skier.state.x, plain.state.x)
+        if (tick === 30) assert.ok(skier.state.trick.progress > 0)
+        if (skier.state.impact) break
+      }
+      assert.equal(trickName(skier.state), move)
+      assert.equal(skier.state.trick.progress, 0)
+      assert.equal(skier.state.air, 0)
+    }
+  })
+
+  it('rejects a late flip, then resets the trick on takeoff', () => {
+    let game = freeDescent(height, { x: 0, z: 0 })
+    for (let i = 0; i < 240; i++) game.step(dt, { ...neutral, jump: i === 0 || i === 151 })
+    assert.equal(trickName(game.state), '')
+    for (let i = 0; i < 240; i++) game.step(dt, { ...neutral, jump: i === 0 || i === 20 })
+    assert.equal(trickName(game.state), 'Backflip')
+    game.step(dt, { ...neutral, jump: true })
+    assert.equal(trickName(game.state), '')
+  })
+
+  it('launches from a cliff, collects six unique stars and banks a double only at touchdown', () => {
+    let game = play()
+    let taps = 0,
+      peak = 0
+    for (let i = 0; i < 1100 && !game.result.jumps; i++) {
+      let p = game.state
+      let jump = p.air > 0 && taps < 2 && p.airTime > 0.14 + taps * 0.49
+      if (jump) taps++
+      game.step(dt, { ...neutral, jump })
+      peak = Math.max(p.air, peak)
+      if (p.air) assert.equal(game.result.flips, 0)
+    }
+    assert.ok(peak > 6)
+    assert.equal(game.result.stars, 6)
+    assert.equal(game.result.jumps, 1)
+    assert.equal(game.result.cliffs, 1)
+    assert.equal(game.result.flips, 2)
+    assert.equal(game.result.notice, 'Cliff drop + Double backflip')
+    assert.equal(game.result.bonus, 6 * 50 + 400 + 600 + Math.round(game.state.airTime * 100))
+    let saved = game.result.bonus
+    for (let i = 0; i < 900; i++) game.step(dt, { ...neutral, brake: true })
+    assert.equal(game.result.combo, 0)
+    assert.equal(game.result.bonus, saved)
+  })
+
+  it('rewards linked turns, leaves room to go around a jump and caps chains at five', () => {
+    let game = play()
+    for (let i = 0; i < 120 * 7; i++) {
+      let steer = Math.floor(i / 78) % 2 === 0 ? 1 : -1
+      game.step(dt, { ...neutral, steer, tuck: true })
+    }
+    assert.equal(game.result.cliffs, 0)
+    assert.ok(game.result.carves >= 5)
+    assert.equal(game.result.bestCombo, 5)
   })
 })

@@ -249,10 +249,22 @@ export function createRider() {
       pole = new Vector3(),
       grip = new Vector3()
     let cuff = shape(torso, graphite, 0, 0, 0, 0.065, 0.074, 0.058)
-    return (turn: number, tuck: number, air: number, swing: number, stride: number, shove: number) => {
+    return (
+      turn: number,
+      tuck: number,
+      air: number,
+      swing: number,
+      stride: number,
+      shove: number,
+      cross: number,
+    ) => {
       let inner = turn * side
-      ski.position.set(side * (0.183 + 0.04 * air), 0.028 + 0.095 * air, -0.09 * inner + stride * side)
-      ski.rotation.set(0.09 * air, -side * 0.045 * air, -turn * 0.28)
+      ski.position.set(
+        side * (0.183 + 0.04 * air),
+        0.028 + 0.095 * air + cross * (0.1 + 0.056 * side),
+        -0.09 * inner + stride * side,
+      )
+      ski.rotation.set(0.09 * air + cross * 0.12, side * (cross * 0.45 - 0.045 * air), -turn * 0.28)
       hip.copy(seat.position).x += side * 0.091
       ankle.copy(ski.position).add(axis.set(0, 0.211, -0.048))
       knee.position.set(
@@ -288,7 +300,11 @@ export function createRider() {
   })
   function pose(p: Rider, stride = 0, shove = 0) {
     let air = Math.min(1, p.air * 1.8)
-    let tuck = Math.min(1, p.tuck * 0.86 + air * 0.62 + p.impact * 0.9 + 0.18 * Math.abs(p.edge))
+    let cross = Math.sin(Math.PI * p.trick.progress) ** 2
+    let tuck = Math.min(
+      1,
+      cross * 0.45 + p.tuck * 0.86 + air * 0.62 + p.impact * 0.9 + 0.18 * Math.abs(p.edge),
+    )
     // Counterbalance and shift weight over the downhill boot. Ease back to
     // a relaxed alternating stance on straight glides.
     let turn = p.edge + 0.066 * Math.sin(p.s * 0.19) * (1 - Math.abs(p.edge)) * (1 - air)
@@ -302,7 +318,7 @@ export function createRider() {
     seat.rotation.z = -turn * 0.19
     torso.rotation.set(-0.402 - 0.38 * tuck + 0.082 * air, turn * 0.32, -0.19 * turn, 'ZXY')
     head.rotation.set(0.23 + 0.36 * tuck, -turn * 0.3, 0.14 * turn)
-    for (let update of limbs) update(turn, tuck, air, Math.sin(p.s * 0.21) * 0.081, stride, shove)
+    for (let update of limbs) update(turn, tuck, air, Math.sin(p.s * 0.21) * 0.081, stride, shove, cross)
   }
   return { root, torso, head, pose }
 }

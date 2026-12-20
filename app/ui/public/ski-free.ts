@@ -1,6 +1,7 @@
 import { MathUtils } from './terrain-three.ts'
 import { WIDTH, DEPTH, RELIEF } from './terrain-data.ts'
 import { riderState, flight, type Controls, type Grid } from './ski-course.ts'
+import type { Park } from './ski-park.ts'
 
 const { clamp } = MathUtils
 export const east = WIDTH * 500
@@ -47,8 +48,8 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
   let dz = height(p.x, p.z - 14) - height(p.x, p.z + 14)
   p.heading = Math.atan2(dx, -dz)
   p.elevation = start
-  function step(dt: number, input: Controls) {
-    if (p.finished) return
+  function step(dt: number, input: Controls, park?: Park) {
+    if (p.finished || dt <= 0) return
     let ground = p.air <= 0
     p.time += dt
     p.impact = Math.max(0, p.impact - 3 * dt)
@@ -70,6 +71,7 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
     let slope = gx * vx + gz * vz,
       scale = Math.hypot(1, slope)
     let before = p.elevation
+    let launched = false
     if (ground) {
       let drag = (0.0078 - 0.0033 * p.tuck) * p.speed ** 2 * (powder ? 1.32 : 1)
       let accel = (9.81 * slope) / scale - drag - 0.24 - Math.abs(p.edge) * 1.25
@@ -79,17 +81,25 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
         input.brake ? 0 : Math.min(2, p.speed + dt * 1.6),
         32,
       )
-      if (input.jump && !p.impact) {
-        p.verticalSpeed = 4.1 + 0.05 * p.speed - (slope * p.speed) / scale
+      let lip = park?.climb() ?? 0
+      let offLip = !!park && p.lip > 0 && !lip
+      let boost = park && p.speed >= 4 && ((offLip && park.jump.distance <= 0) || (lip > 0 && input.jump))
+      if (offLip || (input.jump && !p.impact)) {
+        let pop = boost ? 8.7 + p.speed * 0.045 : input.jump ? 6.2 + p.speed * 0.056 : 0
+        p.air = Math.max(lip, p.lip)
+        p.lip = 0
+        p.verticalSpeed = pop - (slope * p.speed) / scale
         p.airTime = 0
-      }
+        launched = true
+        if (boost) park?.launch(p.speed / scale)
+      } else p.lip = lip
     }
     let travel = (dt * p.speed) / scale
     p.x = clamp(p.x + vx * travel, -east, east)
     p.z = clamp(p.z + vz * travel, -south, south)
     p.s += travel
     p.elevation = height(p.x, p.z)
-    if (!ground || (input.jump && !p.impact)) flight(p, dt, before - p.elevation)
+    if (!ground || launched) flight(p, dt, before - p.elevation, input, park?.climb())
     p.maxSpeed = Math.max(p.maxSpeed, p.speed)
     p.finished = Math.abs(p.x) >= east || Math.abs(p.z) >= south
   }

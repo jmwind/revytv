@@ -156,7 +156,12 @@ export function skiScene(
   let matrix = new T.Matrix4()
   let shadow = new T.WebGLRenderTarget(lite ? 128 : 256, lite ? 128 : 256)
   let character = new T.Group()
-  character.add(skier.root)
+  // Rotate about the hips, leaving the travel frame and camera upright.
+  let pivot = new T.Group()
+  pivot.position.y = 0.85
+  skier.root.position.y = -0.85
+  pivot.add(skier.root)
+  character.add(pivot)
   scene.add(character, sun, ambient, snow.mesh)
   let right = new Vector3(),
     forward = new Vector3(),
@@ -245,7 +250,19 @@ export function skiScene(
     right.crossVectors(forward, normal).normalize()
     pose.makeBasis(right, normal, back.copy(forward).negate())
     character.quaternion.setFromRotationMatrix(pose)
-    skier.root.rotation.set(Math.min(0.14, p.air * 0.12), free ? 0 : -p.heading, 0, 'YXZ')
+    skier.root.rotation.set(
+      p.lip
+        ? Math.atan(0.16 * Math.sqrt(p.lip * (free?.run.park?.jump.rise ?? 0)))
+        : Math.min(0.14, p.air * 0.12),
+      free ? 0 : -p.heading,
+      0,
+      'YXZ',
+    )
+    let trick = p.trick
+    let turn = trick.direction * Math.PI * 2 * trick.progress ** 2 * (3 - 2 * trick.progress)
+    let spin = trick.move.endsWith('360')
+    pivot.rotation.set(spin ? 0 : turn, spin ? turn : 0, spin ? 0.22 * Math.sin(turn) : 0, 'YXZ')
+    base.y += p.lip
     skier.pose(p)
     snow.update(dt, p, right, input, base)
     base.y += p.air + (flakes && !p.air ? 0.004 : 0.024)
@@ -253,15 +270,24 @@ export function skiScene(
     if (!p.s) follow = 0
     follow += ((free ? -p.edge * 0.32 : p.heading * 0.56) - follow) * (1 - Math.exp(-dt * 4))
     let portrait = camera.aspect < 0.9
-    let side = preview ? -0.95 : -follow * 3.5
+    let jumpView = Math.min(1, p.air / 2)
+    // Rise alongside the skier for the crossing so the bear stays in view.
+    let bear = free?.run.bear
+    let vault = bear?.active
+      ? jumpView *
+        T.MathUtils.smoothstep(bear.age, 1.75, 2.35) *
+        (1 - T.MathUtils.smoothstep(bear.age, 3.02, 3.74))
+      : 0
+    let side = preview ? -0.95 : -follow * 3.5 + jumpView * 1.82 + vault * 2.4
     let distance = (dawn ? 4.12 : preview && !portrait ? 4.48 : 5.48) + Math.min(1, p.speed * 0.037)
     camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
-    camera.position.y += (dawn ? 1.48 : 1.93) - p.air * 0.7 + p.impact * 0.12
+    camera.position.y += (dawn ? 1.48 : 1.93) - Math.min(2, p.air) * 0.55 + p.impact * 0.12 + vault * 2.9
     if (free) {
       camera.position.y = Math.max(camera.position.y, free.height(camera.position.x, camera.position.z) + 1.2)
     }
     target.copy(base).addScaledVector(forward, 1.4)
-    target.y += (dawn ? 1.12 : preview && portrait ? 0.68 : 1.48) - p.air * 0.18
+    target.y += (dawn ? 1.12 : preview && portrait ? 0.68 : 1.48) - Math.min(2, p.air) * 0.18
+    target.y -= vault * 1.87
     if (preview && !portrait) target.addScaledVector(right, -0.72)
     camera.lookAt(target)
     camera.rotateZ(-p.edge * 0.035)

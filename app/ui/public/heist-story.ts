@@ -1,4 +1,4 @@
-import { buildCourse, descent, routes, type Controls, type Grid } from './ski-course.ts'
+import { trickName, buildCourse, descent, routes, type Controls, type Grid } from './ski-course.ts'
 
 export const platform = 46
 export const limit = 60
@@ -143,8 +143,9 @@ export function getaway(grid: Grid, deal: Deal, player: Lineup['player']) {
     }
     if (air > 0 && p.air === 0 && p.airTime >= 0.5) {
       landings++
-      bonus += 125
-      message = 'Stuck it! +125'
+      let landed = 125 + 300 * (p.trick.flips + p.trick.spins)
+      bonus += landed
+      message = (trickName(p) || 'Stuck it!') + ' +' + landed
       until = p.time + 1.4
     }
     if (p.time > until) message = ''

@@ -3,7 +3,8 @@ import type { Handle } from 'remix/component'
 import { normalizeRunName, type GroomingReport, type RunGrooming } from '../server/grooming.ts'
 import { SNOW_REPORT_URL, type ZoneStatus as Zone } from '../server/snow-report.ts'
 import { SKI_RUNS, type SkiRun } from './public/mackenzie-terrain.ts'
-import { ZoneMap3D, type RunStatus } from './public/zone-map-3d.tsx'
+import { TerrainPanel } from './public/terrain-panel.tsx'
+import type { RunStatus } from './public/zone-map-3d.tsx'
 
 // Zones the resort lists that nobody plans a day around.
 const HIDDEN = new Set(['Southside'])
@@ -54,6 +55,6 @@ export function ZoneStatus(handle: Handle<{ zones: Zone[]; grooming?: GroomingRe
           totalCount: g.totalCount,
         }
       : null
-    return <ZoneMap3D zones={zones} grooming={grooming} summary={zoneSummary(handle.props.zones)} reportUrl={SNOW_REPORT_URL} />
+    return <TerrainPanel zones={zones} grooming={grooming} summary={zoneSummary(handle.props.zones)} reportUrl={SNOW_REPORT_URL} />
   }
 }

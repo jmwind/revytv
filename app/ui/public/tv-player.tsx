@@ -1,7 +1,6 @@
 import { css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { SnowLoader } from './icons.tsx'
 import { readPlaylist, SKI_FILMS } from './tv-playlist.ts'
 
 interface PlayerProps {
@@ -284,12 +283,8 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
   return () => (
     <div mix={style}>
       <div class="frame" aria-hidden="true" mix={ref((node) => (frame = node))}></div>
-      {!conditions && startup !== 'playing' ? (
-        <div class="video-status">
-          {startup === 'failed'
-            ? <span role="status">Video unavailable</span>
-            : <SnowLoader label="Loading mountain TV…" />}
-        </div>
+      {!conditions && startup === 'failed' ? (
+        <div class="video-status"><span role="status">Video unavailable</span></div>
       ) : null}
       <div class="menu" hidden={handle.props.editing} data-open={menuOpen ? '' : undefined} mix={ref((node) => (menuEl = node))}>
         <button

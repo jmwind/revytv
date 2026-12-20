@@ -42,7 +42,6 @@ const gridStyle = css({
     height: '100%',
     objectFit: 'cover',
     opacity: 0,
-    transition: 'opacity 300ms var(--ease-out)',
   },
   '& figure.loaded img': { opacity: 1 },
   '& figcaption': {
@@ -172,6 +171,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
   let grid: HTMLDivElement | undefined
   let stamp = 0
   let loaded = new Set<string>()
+  let originals = new Set<string>()
   let failed = new Set<string>()
   let open: Webcam | null = null
   let dialog: HTMLDialogElement | undefined
@@ -192,11 +192,13 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
       let start = now - now % REFRESH_MS
       if (stamp !== start) {
         stamp = start
+        originals.clear()
         loaded.clear()
         failed.clear()
         handle.update()
       }
-      timer = setTimeout(watch, start + REFRESH_MS - now)
+      // Let the scheduled capture finish before refreshing an open grid.
+      timer = setTimeout(watch, start + REFRESH_MS + 20_000 - now)
     }
     let observer = new IntersectionObserver(([entry]) => {
       nearby = !!entry?.isIntersecting
@@ -239,7 +241,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
       <div class="section-head">
         <div mix={headingStyle}>
           <h2 id="webcams">Live mountain optics</h2>
-          <button type="button" aria-haspopup="dialog" mix={on('click', () => show(handle.props.cams[0]!, true))}>
+          <button type="button" aria-haspopup="dialog" mix={on('click', () => show(handle.props.cams.find(cam => cam.id === 'gnorm') ?? handle.props.cams[0]!, true))}>
             <ReplayLabel />
           </button>
         </div>
@@ -250,7 +252,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
           return (
             <figure key={cam.id} class={cls || undefined}>
               <img
-                src={stamp ? bustCache(cam.url, stamp) : undefined}
+                src={stamp ? bustCache(originals.has(cam.id) ? cam.url : `/api/webcams?camera=${cam.id}&preview`, stamp) : undefined}
                 alt={`${cam.name} webcam`}
                 loading="lazy"
                 fetchpriority="low"
@@ -260,7 +262,8 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
                     handle.update()
                   }),
                   on('error', () => {
-                    failed.add(cam.id)
+                    if (originals.has(cam.id)) failed.add(cam.id)
+                    else originals.add(cam.id)
                     handle.update()
                   }),
                 ]}
@@ -309,7 +312,7 @@ export const WebcamGrid = clientEntry(import.meta.url, function WebcamGrid(handl
               <button class="mode" type="button" mix={on('click', () => mode(!replay))}>
                 {replay ? 'Back to live' : <ReplayLabel />}
               </button>
-              <button type="button" aria-label="Close" mix={on('click', hide)}>
+              <button type="button" autofocus aria-label="Close" mix={on('click', hide)}>
                 <Close />
               </button>
             </div>

@@ -78,15 +78,15 @@ export function TvEditPage(handle: Handle<{ shell: Shell; tvHref: string; family
   )
 }
 
-// TV mode: muted ski video, four cameras, the forecast on a scrim, and a ticker. Designed for a wall.
+// TV: muted ski video, four cameras, the forecast on a scrim, and a ticker. Designed for a wall.
 export function TvPage(handle: Handle<TvPageProps>) {
   return () => {
     let { shell, summer, report, summerForecast, tvHref, conditions } = handle.props
     let query = tvHref + (tvHref.includes('?') ? '&' : '?')
     let r = report.value
     return (
-      <Document shell={shell} path="/tv" title="TV mode · Truflake" bodyClass="tv" description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
-        <main mix={style} aria-label="TV mode">
+      <Document shell={shell} path="/tv" title="TV · Truflake" bodyClass="tv" description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
+        <main mix={style} aria-label="TV">
           <TvBoard
             editHref={query + 'edit'}
             switchHref={conditions ? tvHref : query + 'conditions'}
@@ -122,8 +122,8 @@ export function TvPage(handle: Handle<TvPageProps>) {
           />
           <div class="small-screen">
             <Snowflake size={40} />
-            <h1>TV mode wants a big screen</h1>
-            <p>Open TV mode on a large screen for Revelstoke webcams and the forecast. Playlists stay in the browser where you save them.</p>
+            <h1>TV wants a big screen</h1>
+            <p>Open TV on a large screen for Revelstoke webcams and the forecast. Playlists stay in the browser where you save them.</p>
             <a href={query + 'edit'}>Edit playlist</a>
             <a class="back" href={routes.home.href()}>Open the dashboard</a>
           </div>

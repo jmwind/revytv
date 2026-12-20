@@ -10,10 +10,12 @@ import { Nav } from '../app/ui/nav.tsx'
 import { bustCache, REFRESH_MS, WebcamGrid, WEBCAMS } from '../app/ui/public/webcams.tsx'
 
 describe('Dashboard loading', () => {
-  it('links TV mode from the shared navigation', async () => {
+  it('keeps TV in the desktop and collapsible mobile navigation', async () => {
     let html = await renderToString(jsx(Nav, { current: 'home' }))
     assert.equal(routes.tv.href(), '/tv')
-    assert.ok(html.includes('href="/tv"'))
+    assert.equal(html.match(/href="\/tv"/g)?.length, 2)
+    assert.ok(html.includes('aria-label="Site menu"'))
+    assert.ok(!html.includes('TV mode'))
     assert.ok(html.includes('href="/audit"'))
   })
 

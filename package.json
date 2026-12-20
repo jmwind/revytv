@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "esbuild app/ui/public/terrain-three.ts app/actions/public/runtime.ts --bundle --format=esm --minify --target=es2022 --outdir=app/generated --entry-names=[name]",
+    "postinstall": "esbuild node_modules/@remix-run/multiple-import-maps-polyfill/dist/lib/polyfill.js app/ui/public/terrain-three.ts app/actions/public/runtime.ts --bundle --format=esm --minify --target=es2022 --outdir=app/generated --entry-names=[name] --external:./core.js",
     "dev": "NODE_ENV=development node --watch --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "start": "NODE_ENV=production node --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "test": "NODE_ENV=test remix test",

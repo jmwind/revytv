@@ -5,7 +5,7 @@ import type { Handle, RemixNode } from 'remix/component'
 import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
 import type { Drop } from './ski-free.ts'
 import type { TourHighlight } from './run-tour.ts'
-import { ChevronRight, SnowLoader } from './icons.tsx'
+import { ChevronRight } from './icons.tsx'
 
 export interface ZoneItem {
   name: string
@@ -221,7 +221,8 @@ const style = css({
     display: 'inline-flex',
     alignItems: 'center',
     gap: '2px',
-    background: 'var(--panel)',
+    background: 'color-mix(in srgb, var(--panel) 85%, transparent)',
+    backdropFilter: 'blur(10px)',
     border: '1px solid var(--rule)',
     borderRadius: 'var(--radius-s)',
     padding: '2px',
@@ -237,7 +238,7 @@ const style = css({
     alignItems: 'center',
     gap: '5px',
     borderRadius: 'var(--radius-s)',
-    padding: '7px 9px',
+    padding: '6px 7px', minHeight: '29px',
     fontFamily: 'var(--font-mono)',
     fontSize: '10px',
     letterSpacing: '0.06em',
@@ -247,16 +248,13 @@ const style = css({
     cursor: 'pointer',
   },
   '& .hud-controls input': {
-    margin: 0,
-    width: '12px',
-    height: '12px',
-    accentColor: 'var(--route)',
-    cursor: 'inherit',
+    position: 'absolute', opacity: 0, width: '1px', height: '1px', margin: 0,
   },
+  '& .hud-controls label:has(:focus-visible)': { outline: '2px solid var(--ink)', outlineOffset: '-2px' },
   '& .hud-controls label:hover': { color: 'var(--ink)', background: 'var(--panel-2)' },
   '& .hud-controls label:has(:checked)': {
-    background: 'var(--route-soft)',
-    color: 'var(--route)',
+    background: 'var(--route)',
+    color: 'var(--route-ink)',
     fontWeight: 600,
   },
   '& .hud-controls label:has(:disabled)': { color: 'var(--ink-3)', cursor: 'default' },
@@ -315,7 +313,6 @@ const style = css({
     '& .hud-controls label': {
       minHeight: '44px', justifyContent: 'center', padding: '8px 12px', fontSize: '11px',
     },
-    '& .hud-controls input': { width: '16px', height: '16px' },
     '& .hud-controls label:active': { background: 'var(--route-soft)', color: 'var(--route)' },
   },
   '& .legend .groom-key': { display: 'inline-flex', alignItems: 'center', gap: '6px' },
@@ -331,7 +328,7 @@ const style = css({
     bottom: '10px',
     left: '114px',
     zIndex: 5,
-    maxWidth: 'calc(100% - 438px)',
+    maxWidth: 'calc(100% - 175px)',
     height: '34px',
     padding: '6px 8px',
     fontFamily: 'var(--font-mono)',
@@ -354,14 +351,24 @@ const style = css({
     borderRadius: 'var(--radius-s)', cursor: 'pointer',
   },
   '& .fly svg, & .fly:hover': { color: 'var(--route)' },
-  '& .fly.ski': {
-    left: 'auto', right: '54px', color: 'var(--route-ink)', background: 'var(--route)', minHeight: '34px',
+  '& .activities': {
+    position: 'absolute', bottom: '10px', left: '10px', zIndex: 7,
   },
-  '& .fly.heist': {
-    right: '204px', color: 'var(--ink)', background: 'var(--panel)',
-    boxShadow: 'inset 0 -3px var(--route)',
+  '& .activities summary': {
+    position: 'static', listStyle: 'none', minHeight: '34px', padding: '8px 10px',
   },
-  '& .fly.race': { right: '142px', background: 'var(--panel)', color: 'var(--ink)' },
+  '& .activities summary::-webkit-details-marker': { display: 'none' },
+  '& .activities[open] svg': { transform: 'rotate(180deg)' },
+  '& .activities div': {
+    position: 'absolute', bottom: 'calc(100% + 5px)', width: '152px',
+    background: 'var(--panel)', border: '1px solid var(--rule)', padding: '4px',
+    borderRadius: 'var(--radius-m)',
+  },
+  '& .activities button': {
+    display: 'block', width: '100%', textAlign: 'left', padding: '11px',
+    font: '600 14px var(--font)', color: 'var(--ink)', border: 0, background: 'transparent', cursor: 'pointer',
+  },
+  '& .activities button:hover': { background: 'var(--route-soft)', color: 'var(--route)' },
   '&.picking .stage > :not(canvas, .drop-info, .hud-zoom, .compass, .pins, .leaders), &.picking .legend, &.picking .fs-btn': { display: 'none' },
   '&.picking canvas': { cursor: 'crosshair' },
   '& .drop-info': {
@@ -469,7 +476,6 @@ const style = css({
   '@media (max-width: 900px)': {
     '& .compass': { top: '52px', left: '10px', width: '36px', height: '36px' },
     '& .drag-hint': { display: 'none' },
-    '& .fly.ski': { bottom: '51px' },
     '& .run-picker': { maxWidth: 'calc(100% - 170px)' },
   },
   '@media (max-width: 720px)': {
@@ -489,22 +495,12 @@ const style = css({
     '& .tour-label small': { fontSize: '9px' },
     '& .drag-hint': { display: 'none' },
     '& .hud-controls': {
-      left: '8px',
-      right: '8px',
-      top: '8px',
-      flexDirection: 'column',
-      justifyContent: 'center',
-      gap: '2px',
+      left: '6px', right: '6px', top: '6px', justifyContent: 'center', flexWrap: 'wrap', gap: 0,
     },
-    '& .hud-controls > div': { justifyContent: 'center', width: '100%' },
-    '& .hud-controls > div + div': {
-      borderLeft: 0, paddingLeft: 0, marginLeft: 0, borderTop: '1px solid var(--rule)', paddingTop: '2px',
-    },
+    '& .hud-controls > div': { flexGrow: 1, gap: 0 },
     '& .hud-controls label': {
-      padding: '8px 6px',
-      gap: '3px',
-      fontSize: '9.5px',
-      letterSpacing: 0,
+      flexGrow: 1, justifyContent: 'center', padding: '6px 3px', minHeight: '34px',
+      fontSize: 'clamp(9px, 2.55vw, 11px)', letterSpacing: 0,
     },
     '& .pin': {
       padding: '2px 5px 2px 5px',
@@ -515,9 +511,6 @@ const style = css({
     '& .legend': { gap: '6px 10px', padding: '8px 10px', fontSize: '10px' },
   },
   '@media (max-width: 365px)': {
-    '& .fly.ski': { paddingInline: '6px', fontSize: '10px' },
-    '& .fly.race': { right: '125px' },
-    '& .fly.heist': { right: '178px' },
     '& .compass': { display: 'none' },
   },
   '@media (max-height: 500px)': {
@@ -528,15 +521,6 @@ const style = css({
       right: 'calc(env(safe-area-inset-right) + 8px)',
       bottom: '6px',
     },
-  },
-  '@media (max-height: 500px) and (min-width: 520px) and (max-width: 720px)': {
-    '&.fullscreen .hud-controls': { left: 'auto', flexDirection: 'row' },
-    '&.fullscreen .hud-controls > div': { width: 'auto' },
-    '&.fullscreen .hud-controls > div + div': {
-      borderTop: 0, paddingTop: 0, borderLeft: '1px solid var(--rule-2)', paddingLeft: '2px',
-    },
-    '&.fullscreen .hud-controls label': { padding: '6px 8px' },
-    '&.fullscreen .compass': { top: '12px' },
   },
   '@media (max-height: 360px) and (max-width: 519px)': {
     '&.fullscreen .hud-controls': { right: 'calc(env(safe-area-inset-right) + 46px)' },
@@ -596,11 +580,16 @@ function tourOverlay(
 export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle: Handle<ZoneMap3DProps>) {
   let sectionEl: HTMLElement | undefined
   let stageEl: HTMLDivElement | undefined
+  let activities: HTMLDetailsElement | undefined
+  function closeActivities() {
+    if (!activities) return
+    activities.open = false
+    activities.querySelector('summary')?.focus({ preventScroll: true })
+  }
   let controlsEl: HTMLDivElement | undefined
   let canvasEl: HTMLCanvasElement | undefined
   let compassEl: SVGSVGElement | undefined
   let resetView: (() => void) | null = null
-  let autoplay = true
   let flying = false
   let paused = false
   let motion = false
@@ -620,7 +609,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let preparing = false
   let gameError = false
   let loading = true
-  let waitingForView = false
   let unavailable = false
   let retry: (() => void) | null = null
   let slopeState: 'idle' | 'loading' | 'error' = 'idle'
@@ -679,14 +667,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       load()
     }
     let start = new IntersectionObserver((entries) => {
-      // Don't animate offscreen or spend the indicator's delay before
-      // a visitor scrolls down. A sliver at the fold should not fetch 4 MB.
-      let deferred = entries[entries.length - 1]!.intersectionRatio < 0.15
-      if (deferred !== waitingForView) {
-        waitingForView = deferred
-        handle.update()
-      }
-      if (deferred) return
+      // A sliver at the fold should not fetch 4 MB.
+      if (entries[entries.length - 1]!.intersectionRatio < 0.15) return
       start.disconnect()
       load()
     }, { threshold: 0.15 })
@@ -964,7 +946,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               goal = { ...cur,target: cur.target.clone() }
             }
             canvasEl?.focus({ preventScroll: true })
-          } else stageEl?.querySelector<HTMLButtonElement>('.free')?.focus({ preventScroll: true })
+          } else closeActivities()
         })
       }
       adventure = async () => {
@@ -984,7 +966,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             handle.update()
             handle.queueTask(() => {
               resize()
-              stageEl?.querySelector<HTMLButtonElement>('.heist')?.focus({ preventScroll: true })
+              closeActivities()
             })
           }
           game = () => <PowHeist renderer={renderer} grid={grid} valley={terrain.uniforms.uValley.value} lite={lite} leave={leave} />
@@ -1017,7 +999,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             handle.update()
             handle.queueTask(() => {
               resize()
-              stageEl?.querySelector<HTMLButtonElement>(free ? '.free' : '.race')?.focus({ preventScroll: true })
+              closeActivities()
             })
           }
           game = () => <SkiGame renderer={renderer} grid={grid} valley={terrain.uniforms.uValley.value}
@@ -1029,7 +1011,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (!handle.signal.aborted) handle.update()
         }
       }
+      document.addEventListener('pointerdown', event => {
+        if (activities?.open && !event.composedPath().includes(activities)) activities.open = false
+      }, { signal: handle.signal })
       let onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && activities?.open) return closeActivities()
         if (game) return
         if (e.key === 'Escape' && picking) pickMode?.(false)
         else if (e.key === 'Escape' && flying) {
@@ -1411,7 +1397,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       scheme.addEventListener('change', onScheme)
 
       resize()
-      if (autoplay && !reducedMotion.matches) fly()
 
       handle.signal.addEventListener('abort', () => {
         if (animFrame) cancelAnimationFrame(animFrame)
@@ -1519,10 +1504,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           </div>
 
           {loading || unavailable ? (
-            <div class="preview" mix={on('pointerdown', () => { autoplay = false })}>
+            <div class="preview">
               {unavailable ? (
                 <button type="button" mix={on('click', () => retry?.())}>Retry 3D map</button>
-              ) : waitingForView ? null : <SnowLoader label="Loading Mount Mackenzie…" />}
+              ) : null}
             </div>
           ) : null}
           <svg class="compass" width="44" height="44" viewBox="0 0 44 44" aria-label="North" mix={ref((node) => (compassEl = node))}>
@@ -1608,26 +1593,25 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             </button>
           </div>
 
-          {!loading && !unavailable ? (
-            <button type="button" class="fly" aria-pressed={flying} mix={on('click', () => fly?.())}>
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                <path d={flying ? 'M2 2h8v8H2z' : 'M2 1v10l9-5z'} />
-              </svg>
-              {flying ? 'Stop flyover' : 'Flyover'}
-            </button>
-          ) : null}
-          {!loading && !unavailable && (
-            <>
-              <button type="button" class="fly ski heist" title="Pow Heist · Story mode" disabled={preparing} mix={on('click', () => adventure?.())}>
-                {heistStatus}
-              </button>
-              <button type="button" class="fly ski race" title="Ski Revy · Timed courses" disabled={preparing} mix={on('click', () => launch?.())}>
-                {preparing && !picking && heistStatus !== 'Loading…' ? 'Loading…' : gameError ? 'Retry' : 'Race'}
-              </button>
-              <button type="button" class="fly ski free" disabled={preparing} mix={on('click', () => pickMode?.(true))}>
-                Free ski
-              </button>
-            </>
+          {!loading && !unavailable && !flying && (
+            <details class="activities" mix={ref(node => (activities = node))}>
+              <summary class="fly">
+                {preparing ? 'Loading…' : gameError || heistStatus === 'Retry heist' ? 'Retry' : 'Explore'}
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M2 8l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+              </summary>
+              <div>
+                <button type="button" disabled={preparing} mix={on('click', () => { closeActivities(); fly?.() })}>Flyover</button>
+                <button type="button" disabled={preparing} mix={on('click', () => { closeActivities(); pickMode?.(true) })}>Free ski</button>
+                <button type="button" disabled={preparing} mix={on('click', () => { closeActivities(); launch?.() })}>
+                  {gameError ? 'Retry race' : 'Race'}
+                </button>
+                <button type="button" disabled={preparing} mix={on('click', () => { closeActivities(); adventure?.() })}>
+                  {heistStatus}
+                </button>
+              </div>
+            </details>
           )}
           {picking && (
             <div class="drop-info">
@@ -1646,6 +1630,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           {game?.()}
           {flying && !loading ? (
             <>
+              <button type="button" class="fly" mix={on('click', () => fly?.())}>Stop flyover</button>
               <button type="button" class="fly pause-tour" mix={on('click', () => pauseTour?.())}>
                 {paused ? 'Resume' : 'Pause'}
               </button>

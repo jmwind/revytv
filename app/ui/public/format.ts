@@ -61,11 +61,10 @@ export function formatTime(iso: string): string {
   })
 }
 
+const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' })
+
 export function formatShortDate(isoDate: string): string {
-  return new Date(`${isoDate}T12:00:00`).toLocaleDateString('en-CA', {
-    month: 'short',
-    day: 'numeric',
-  })
+  return shortDate.format(new Date(`${isoDate}T12:00:00`))
 }
 
 export function minutesAgo(iso: string, now = Date.now()): number {

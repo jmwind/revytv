@@ -61,17 +61,25 @@ function loadHomeData(now: Date): Promise<
   return Promise.all([loadShell(), report, season, avalanche, grooming, min])
 }
 
-// Concurrent visitors share the same public reads and history writes. Drop
-// the promise on settlement so all existing refresh windows still apply.
-let pending: { day: number; data: ReturnType<typeof loadHomeData> } | undefined
+// Keep a successful public snapshot briefly across nearby edge misses.
+// Never carry it across resort midnight, or reuse a failed or stale read.
+type HomeData = Awaited<ReturnType<typeof loadHomeData>>
+function complete([, report, season, avalanche, grooming, min]: HomeData) {
+  return report.value && season.value && avalanche.value && grooming.value && min.value && !min.value.stale
+}
+
+const HOME_PAGE = { headers: { 'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=30' } }
+let snapshot: { day: number; until: number; data: Promise<HomeData> } | undefined
 function sharedHomeData() {
   let now = new Date()
   let day = getLocalDate(now).getTime()
-  if (pending?.day === day) return pending.data
-  let data = loadHomeData(now).finally(() => {
-    if (pending?.data === data) pending = undefined
-  })
-  pending = { day, data }
+  if (snapshot?.day === day && snapshot.until > now.getTime()) return snapshot.data
+  let data = loadHomeData(now)
+  let entry = { day, until: Infinity, data }
+  snapshot = entry
+  void data.then(result => {
+    entry.until = process.env.NODE_ENV === 'production' && complete(result) ? now.getTime() + 15_000 : 0
+  }, () => { entry.until = 0 })
   return data
 }
 
@@ -85,11 +93,11 @@ export default createController(routes, {
       // `/?tv` was the original TV-mode URL.
       if (context.url.searchParams.has('tv')) return redirect(routes.tv.href(), 301)
 
-      let [shell, report, season, avalanche, grooming, min] = await sharedHomeData()
+      let data = await sharedHomeData()
+      let [shell, report, season, avalanche, grooming, min] = data
       return context.render(
         <HomePage shell={shell} report={report} season={season} avalanche={avalanche} grooming={grooming} min={min} />,
-        report.value && season.value && avalanche.value && grooming.value && min.value && !min.value.stale
-          ? PUBLIC_PAGE : NO_STORE,
+        complete(data) ? HOME_PAGE : NO_STORE,
       )
     },
 

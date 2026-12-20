@@ -34,7 +34,13 @@ describe('Webcam time-lapse', () => {
       assert.deepEqual(await (await webcamReplay(url('gnorm'), time, store)).json(), [
         { time, label: 'Dec 19, 10:02 AM' },
       ])
+      let preview = url('gnorm')
+      preview.searchParams.set('preview', '')
+      let thumbnail = await webcamReplay(preview, time, store)
+      assert.equal(thumbnail.headers.get('Cache-Control'), 'public, max-age=476, s-maxage=476')
+      assert.equal((await webcamReplay(preview, time + REFRESH_MS, store)).status, 404)
       let frame = await webcamReplay(url('gnorm', time), time, store)
+      assert.deepEqual(await thumbnail.bytes(), await frame.clone().bytes())
       assert.equal(frame.headers.get('Content-Type'), 'image/webp')
       assert.equal(frame.headers.get('Cache-Control'), 'public, max-age=86276, immutable')
       let image = await sharp(await frame.bytes()).metadata()

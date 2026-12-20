@@ -156,7 +156,7 @@ See the `revytv` project's Analytics tab for visitors, page views, referrers and
 Local and preview builds skip the script. If moving to a new Vercel project, enable
 Web Analytics there before deploying.
 
-`npm run postinstall` builds the Three.js and shared Remix runtime bundles. If a browser
+`npm run postinstall` builds the Three.js, import-map helper and shared Remix runtime bundles. If a browser
 component needs another Remix export, add it to `app/actions/public/runtime.ts` and
 rerun the build. Development uses the original Remix modules.
 

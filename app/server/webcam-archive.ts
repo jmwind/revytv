@@ -16,7 +16,7 @@ interface Capture {
 interface Archive {
   claim(start: number): Promise<boolean>
   save(time: number, frames: Map<string, Buffer>): Promise<void>
-  list(start: number): Promise<Capture[]>
+  list(start: number, count?: number): Promise<Capture[]>
   read(id: string, time: number): Promise<Buffer | null>
 }
 
@@ -36,8 +36,8 @@ export function redisArchive(prefix: string, redis = getRedis()): Archive {
       transaction.set(prefix + start, { time, cameras: [...frames.keys()] }, expiry)
       await transaction.exec()
     },
-    async list(start) {
-      let keys = Array.from({ length: DAY / REFRESH_MS }, (_, i) => prefix + (start - DAY + (i + 1) * REFRESH_MS))
+    async list(start, count = DAY / REFRESH_MS) {
+      let keys = Array.from({ length: count }, (_, i) => prefix + (start - (count - i - 1) * REFRESH_MS))
       let entries = await redis.mget<(Capture | null)[]>(...keys)
       return entries.filter(entry => entry !== null)
     },
@@ -72,9 +72,9 @@ export function localArchive(root: string): Archive {
       let dir = join(root, String(slot(time)))
       for (let [id, frame] of frames) await writeFile(join(dir, `${id}-${time}.webp`), frame)
     },
-    async list(start) {
+    async list(start, count = DAY / REFRESH_MS) {
       let result: Capture[] = []
-      for (let name of await slots(start)) {
+      for (let name of (await slots(start)).slice(-count)) {
         let files = await readdir(join(root, name))
         let match = files[0]?.match(/-(\d+)\.webp$/)
         if (match) result.push({ time: Number(match[1]), cameras: files.map(file => file.split('-')[0]!) })
@@ -137,6 +137,18 @@ export async function webcamReplay(url: URL, now = Date.now(), store = archive()
   let missing = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   if (!id || !WEBCAMS.some(cam => cam.id === id)) return missing()
   let start = slot(now)
+  // Reuse the scheduled WebP, never a previous interval's photo. The
+  // browser falls back to the live JPEG if this capture isn't ready yet.
+  if (url.searchParams.has('preview')) {
+    let [capture] = await store.list(start, 1)
+    if (!capture || slot(capture.time) !== start || !capture.cameras.includes(id)) return missing()
+    let frame = await store.read(id, capture.time)
+    if (!frame) return missing()
+    let ttl = Math.floor((start + REFRESH_MS - now) / 1000)
+    return new Response(new Uint8Array(frame), {
+      headers: { 'Content-Type': 'image/webp', 'Cache-Control': `public, max-age=${ttl}, s-maxage=${ttl}` },
+    })
+  }
   let stamp = url.searchParams.get('time')
   if (stamp === null) {
     let entries = await store.list(start)

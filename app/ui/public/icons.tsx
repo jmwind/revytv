@@ -128,14 +128,3 @@ export function Close(handle: Handle<{ size?: number }>) {
     )
   }
 }
-
-// The blue copy fills the pale logo along a gently moving waterline.
-export function SnowLoader(handle: Handle<{ label: string }>) {
-  return () => (
-    <div class="snow-loader" role="status">
-      <Snowflake size={64} class="track" />
-      <Snowflake size={64} class="liquid" />
-      <span>{handle.props.label}</span>
-    </div>
-  )
-}

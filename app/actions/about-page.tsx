@@ -67,7 +67,7 @@ export function AboutPage(handle: Handle<{ shell: Shell }>) {
             <li>Sparklines showing how forecasts change over time (because the mountain likes to tease us)</li>
             <li>Color-coded forecast cards that turn red when dreams are crushed</li>
             <li>Freezing levels drawn against the actual mountain, so you know which lift the rain stops at</li>
-            <li>TV mode for maximum snow-watching productivity at home</li>
+            <li>TV for maximum snow-watching productivity at home</li>
             <li>A scrolling ticker because this is clearly a financial trading floor for powder</li>
             <li>Historical calendar view to relive past forecast disappointments</li>
             <li>Every season since 2007-08 on one chart, so the “worst season ever” claims can be fact-checked</li>

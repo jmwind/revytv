@@ -7,3 +7,4 @@ data/
 .claude/settings.local.json
 app/generated/terrain-three.js
 app/generated/runtime.js
+app/generated/polyfill.js

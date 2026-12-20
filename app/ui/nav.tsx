@@ -8,7 +8,7 @@ export type NavKey = 'home' | 'tv' | 'history' | 'audit' | 'about' | 'feedback' 
 
 const items: Array<{ key: NavKey; label: string; href: string }> = [
   { key: 'home', label: 'Now', href: routes.home.href() },
-  { key: 'tv', label: 'TV mode', href: routes.tv.href() },
+  { key: 'tv', label: 'TV', href: routes.tv.href() },
   { key: 'history', label: 'Seasons', href: routes.history.href() },
   { key: 'audit', label: 'Audit', href: routes.audit.href() },
   { key: 'about', label: 'About', href: routes.about.href() },
@@ -123,26 +123,60 @@ const barStyle = css({
     gap: '12px',
     '& .brand .sub': { display: 'none' },
   },
-  // Phones: brand and freshness on the first row, the links on their own row below.
+  '& .mobile-nav': { display: 'none' },
   '@media (max-width: 940px)': {
-    flexWrap: 'wrap',
-    gap: '4px 16px',
-    padding: '10px 0 0',
-    minHeight: 0,
-    '& .brand .sub': { display: 'none' },
+    minHeight: '54px',
+    gap: '10px',
+    '& > ul, & .brand .sub': { display: 'none' },
     '& .alerts': { marginLeft: 'auto' },
     '& .meta': { borderLeft: 0, paddingLeft: 0 },
-    '& ul': { order: 2, width: '100%', justifyContent: 'space-between' },
-    '& ul a': { padding: '10px 0', fontSize: 'clamp(10px, 3vw, 11.5px)' },
+    '& .meta .source': { right: '-48px' },
+    '& .mobile-nav': { display: 'block' },
+    '& .mobile-nav summary': {
+      display: 'grid', placeItems: 'center', listStyle: 'none', cursor: 'pointer',
+      width: '44px', height: '44px', marginRight: '-10px',
+    },
+    '& .mobile-nav summary::-webkit-details-marker': { display: 'none' },
+    '& .mobile-nav[open] summary': { color: 'var(--route)' },
+    '& .mobile-nav ul': {
+      position: 'absolute', right: 0, top: '100%', zIndex: 30, flexDirection: 'column',
+      width: 'min(240px, 100%)', background: 'var(--panel)', padding: '6px',
+      border: '1px solid var(--rule)', boxShadow: '0 8px 24px var(--route-soft)',
+    },
+    '& .mobile-nav a': { display: 'block', padding: '14px', minHeight: '44px' },
+    '& .mobile-nav a[aria-current]': { boxShadow: 'inset 3px 0 var(--route)', background: 'var(--route-soft)' },
+    position: 'relative',
   },
-  '@media (max-width: 380px)': {
-    gap: '4px 8px',
+  '@media (max-width: 350px)': {
+    '& .brand .mark': { display: 'none' },
+    '& .meta': { fontSize: '10px' },
+  },
+  '@media (max-width: 420px)': {
+    gap: '5px',
     '& .brand': { gap: '5px' },
     '& .brand .wordmark': { fontSize: '20px' },
     '& .alerts': { padding: '7px', fontSize: '13px' },
     '& .alerts svg': { display: 'none' },
   },
 })
+
+function Links(handle: Handle<{ current?: NavKey }>) {
+  return () => (
+    <ul>
+      {items.map((item) => (
+        <li key={item.key}>
+          <a
+            href={item.href}
+            aria-current={item.key === handle.props.current ? 'page' : undefined}
+            data-rmx-prefetch="intent"
+          >
+            {item.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
   return () => (
@@ -157,19 +191,7 @@ export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
       <span class="datum" aria-hidden="true">
         51.00°N 118.20°W · 2225M
       </span>
-      <ul>
-        {items.map((item) => (
-          <li key={item.key}>
-            <a
-              href={item.href}
-              aria-current={item.key === handle.props.current ? 'page' : undefined}
-              data-rmx-prefetch="intent"
-            >
-              {item.label}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <Links current={handle.props.current} />
       <a
         class="alerts"
         href={routes.community.alerts.href()}
@@ -178,6 +200,14 @@ export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
         <Snowflake size={15} /> Pow alerts
       </a>
       {handle.props.meta ? <div class="meta">{handle.props.meta}</div> : null}
+      <details class="mobile-nav">
+        <summary aria-label="Site menu">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 5h20M2 12h20M2 19h20" stroke="currentColor" stroke-width="2" />
+          </svg>
+        </summary>
+        <Links current={handle.props.current} />
+      </details>
     </nav>
   )
 }

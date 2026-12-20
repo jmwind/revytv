@@ -7,6 +7,7 @@ const isDevelopment = nodeEnv === 'development'
 const isProduction = nodeEnv === 'production'
 const threeBundle = new URL('./generated/terrain-three.js', import.meta.url)
 const runtimeBundle = new URL('./generated/runtime.js', import.meta.url)
+const polyfillBundle = new URL('./generated/polyfill.js', import.meta.url)
 const useRuntime = isProduction && existsSync(runtimeBundle)
 const component = import.meta.resolve('remix/component')
 const jsxRuntime = import.meta.resolve('remix/component/jsx-runtime')
@@ -24,6 +25,11 @@ export const assets = createAssetServer({
       }
       if (useRuntime && url === jsxRuntime) {
         return { format: 'module', source: 'export { Fragment, jsx, jsxDEV, jsxs } from "remix/component"', shortCircuit: true }
+      }
+      // Bundle the small import-map helpers. Leave ./core.js relative to
+      // the original polyfill so only older browsers fetch the shim.
+      if (isProduction && url.endsWith('/multiple-import-maps-polyfill/dist/lib/polyfill.js') && existsSync(polyfillBundle)) {
+        return { format: 'module', source: readFileSync(polyfillBundle, 'utf8'), shortCircuit: true }
       }
       // Keep Remix fingerprinting and import maps. Installs without lifecycle
       // scripts can still use the original Three.js modules.

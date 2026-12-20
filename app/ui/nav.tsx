@@ -41,13 +41,6 @@ const barStyle = css({
     letterSpacing: '-0.02em',
     lineHeight: 1,
   },
-  '& .brand .sub': {
-    fontFamily: 'var(--font-serif)',
-    fontStyle: 'italic',
-    color: 'var(--ink-2)',
-    fontWeight: 400,
-    fontSize: '14px',
-  },
   '& .datum': {
     fontFamily: 'var(--font-mono)',
     fontSize: '10.5px',
@@ -128,7 +121,6 @@ const barStyle = css({
   },
   '@media (max-width: 1170px)': {
     gap: '12px',
-    '& .brand .sub': { display: 'none' },
   },
   '& .mobile-nav': { display: 'none' },
   '@media (max-width: 1040px)': {
@@ -138,7 +130,7 @@ const barStyle = css({
   '@media (max-width: 980px)': {
     minHeight: '54px',
     gap: '10px',
-    '& > ul, & .brand .sub': { display: 'none' },
+    '& > ul': { display: 'none' },
     '& .alerts': { marginLeft: 'auto' },
     '& .meta': { borderLeft: 0, paddingLeft: 0 },
     '& .meta .source': { right: '-48px' },
@@ -202,7 +194,6 @@ export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
           <Snowflake size={20} />
         </span>
         <span class="wordmark">Truflake</span>
-        <span class="sub">Revy snow for nerds</span>
       </a>
       <span class="datum" aria-hidden="true">
         51.00°N 118.20°W · 2225M

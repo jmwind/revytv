@@ -257,7 +257,7 @@
   :root[data-theme] .days button.day .name { font-size: 11px }
 }
 @media (max-width: 1170px) {
-  /* The italic brand subtitle is hidden here. Avoid fetching its font for one thumbnail. */
+  /* Avoid fetching an italic font for one thumbnail on smaller screens. */
   [data-theme="dawn"] { --title: Georgia, serif }
 }
 @media (max-width: 720px) {

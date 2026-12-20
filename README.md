@@ -259,17 +259,23 @@ The north-up map shows your heading in red, your track in blue, runs in
 white and lifts in gold. Tap it to switch between nearby terrain and the
 whole mountain. Choose **Pause → New drop** to start somewhere else.
 
-Follow the gold stars in Free ski to find snow kickers and cliff drops.
-Ride over the lip for automatic takeoff, or carve around it. Jump again in
-midair for a backflip, hold tuck as you jump again for a frontflip, or steer
-as you jump again for a 360. Chain rotations while you have enough air.
+Follow the gold stars in Free ski to find simulated snow cornices, park
+kickers and boulder gaps. Ride off a lip for automatic takeoff or jump on
+the **Pop now!** cue for extra height and 500 points. Boulders need a
+manual jump (800 points) or a wide turn. These features are generated
+for the game and do not mark actual jumps on the resort map.
+
+Jump again in midair for a backflip. Hold tuck during that jump for a
+frontflip or steer for a 360. Chain rotations while you have enough air.
 These tricks also work in Race and the downhill chapter of Pow Heist.
 
 Stars earn 50 points and each vertical metre earns two. Landings earn 100
 points per second of airtime plus 300 per rotation and 400 for a cliff.
 Land at speed at least 6 m after your previous scored landing. Link opposite
-turns for 125, dodge a bear for 250 or jump over it for 1,000. Link those
-moves and landings within six seconds to build a multiplier up to 5×.
+turns for 125. Dodge a crossing for 250 or jump on the cue to vault
+bears (1,000 each) and moose (1,250 each). Land over all three animals in
+one jump for 1,000 extra. Powder day starts with moose and regular laps
+start with bears. Link moves within six seconds for up to 5× points.
 Reach the 560 m base contour after descending at least 25 m for a 1,000-point
 bonus. **Ride up** starts a new lap from the Stoke. A crash gives you a retry
 at the same drop.

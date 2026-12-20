@@ -263,19 +263,20 @@ export function skiScene(
     right.crossVectors(forward, normal).normalize()
     pose.makeBasis(right, normal, back.copy(forward).negate())
     character.quaternion.setFromRotationMatrix(pose)
-    skier.root.rotation.set(
-      p.lip
-        ? Math.atan(0.16 * Math.sqrt(p.lip * (free?.run.park?.jump.rise ?? 0)))
-        : Math.min(0.14, p.air * 0.12),
-      free ? 0 : -p.heading,
-      0,
-      'YXZ',
-    )
+    let pitch = Math.min(0.14, p.air * 0.12)
+    let park = free?.run.park
+    if (p.lip && park) {
+      // Sample behind the boots so the cliff edge never pitches the skis down.
+      let heel = park.surface(p.x - 0.45 * Math.sin(p.heading), p.z + 0.45 * Math.cos(p.heading))
+      let grade = forward.y / Math.hypot(forward.x, forward.z)
+      pitch = Math.atan(grade + (p.lip - heel) / 0.45) - Math.atan(grade)
+    }
+    skier.root.rotation.set(pitch, free ? 0 : -p.heading, 0, 'YXZ')
     let trick = p.trick
     let turn = trick.direction * Math.PI * 2 * trick.progress ** 2 * (3 - 2 * trick.progress)
     let spin = trick.move.endsWith('360')
     pivot.rotation.set(spin ? 0 : turn, spin ? turn : 0, spin ? 0.22 * Math.sin(turn) : 0, 'YXZ')
-    base.y += p.lip
+    base.y += p.lip + (p.lip ? 0.045 : 0)
     skier.pose(p)
     snow.mesh.material.uniforms.grain!.value = surface.uniforms.noiseTile!.value
     snow.update(dt, p, right, forward, input, base)
@@ -289,29 +290,30 @@ export function skiScene(
     let jumpView = remaining
       ? T.MathUtils.smoothstep(Math.min(p.airTime, landing.time - p.airTime), 0, 0.46)
       : 0
-    // Rise alongside the skier for the crossing so the bear stays in view.
-    let bear = free?.run.bear
-    let vault = bear?.active
+    // Rise alongside the skier for the crossing so the herd stays in view.
+    let crossing = free?.run.crossing
+    let vault = crossing?.active
       ? jumpView *
-        T.MathUtils.smoothstep(bear.age, 1.75, 2.35) *
-        (1 - T.MathUtils.smoothstep(bear.age, 3.02, 3.74))
+        T.MathUtils.smoothstep(crossing.age, 1.75, 2.35) *
+        (1 - T.MathUtils.smoothstep(crossing.age, 3.02, 3.74))
       : 0
     // Look down past one shoulder to keep the landing in frame.
     let side = preview ? -0.95 : -follow * 3.5 + jumpView * (portrait ? 2.65 : 3.6) + vault * 1.6
     let distance = (dawn ? 4.12 : preview && !portrait ? 4.48 : 5.48) + Math.min(1, p.speed * 0.037)
     camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
-    camera.position.y += (dawn ? 1.48 : 1.93) + jumpView * 1.45 + p.impact * 0.12 + vault * 1.2
+    camera.position.y += (dawn ? 1.48 : 1.93) + jumpView * 1.45 + p.impact * 0.12 + vault * 2.1
     if (free) {
       camera.position.y = Math.max(camera.position.y, free.height(camera.position.x, camera.position.z) + 1.2)
     }
     target.copy(base).addScaledVector(forward, 1.4)
     target.y += (dawn ? 1.12 : preview && portrait ? 0.68 : 1.48) - Math.min(2, p.air) * 0.18
-    target.y -= jumpView * 0.54 + vault * 1.35
+    target.y -= jumpView * 0.54 + vault * 1.7
     target.addScaledVector(right, jumpView * (portrait ? 0.8 : 1.1))
     if (preview && !portrait) target.addScaledVector(right, -0.72)
     camera.lookAt(target)
     camera.rotateZ(-p.edge * 0.035)
     camera.fov = (portrait ? 69 : 55) + p.speed * 0.29
+    camera.fov -= vault * (portrait ? 6 : 10)
     camera.updateProjectionMatrix()
     far.position.copy(camera.position)
     far.quaternion.copy(camera.quaternion)

@@ -1617,7 +1617,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             <div class="drop-info">
               <div role="status">
                 <b>{preparing ? 'Loading free ski…' : gameError ? 'Load failed · Tap to retry' : missed ? 'Pick a spot on Mount Mackenzie' : 'Tap the mountain to drop in'}</b>
-                <small>Reach 560 m · Dodge trees and bears · Simulation</small>
+                <small>Reach 560 m · Dodge trees and wildlife · Simulation</small>
                 <label>
                   <input type="checkbox" checked={deepSnow} disabled={preparing}
                     mix={on('change', e => { deepSnow = e.currentTarget.checked; handle.update() })} />

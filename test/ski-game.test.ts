@@ -193,7 +193,7 @@ describe('Free ski', () => {
         () => undefined,
       )
       for (let i = 0; i < 2400; i++) {
-        let { age, active } = run.bear
+        let { age, active } = run.crossing
         run.step(1 / 120, {
           steer: action === 'turn' && active && age < 0.35 ? 1 : 0,
           brake: action === 'brake' && active,
@@ -203,7 +203,7 @@ describe('Free ski', () => {
       }
       if (action === 'none') {
         assert.equal(run.result.ending, 'bear')
-        assert.ok(run.bear.age > 2.5)
+        assert.ok(run.crossing.age > 2.5)
         assert.equal(run.result.dodges, 0)
       } else {
         assert.ok(!run.state.finished)
@@ -422,6 +422,89 @@ describe('Freestyle', () => {
     for (let i = 0; i < 900; i++) game.step(dt, { ...neutral, brake: true })
     assert.equal(game.result.combo, 0)
     assert.equal(game.result.bonus, saved)
+  })
+
+  it('rewards a timed pop once and gives more air than riding the same lip', () => {
+    let peaks = []
+    for (let pop of [false, true]) {
+      let game = play()
+      let peak = 0
+      for (let i = 0; i < 1100 && !game.result.jumps; i++) {
+        let p = game.state
+        game.step(dt, { ...neutral, jump: pop && !p.air && game.park!.jump.popNow })
+        peak = Math.max(peak, p.air)
+      }
+      let { stars, cliffs, pops, bonus } = game.result
+      assert.equal(cliffs, 1)
+      assert.equal(pops, Number(pop))
+      assert.equal(bonus, 50 * stars + Math.round(game.state.airTime * 100) + 400 + 500 * pops)
+      peaks.push(peak)
+    }
+    assert.ok(peaks[1]! > peaks[0]! + 0.5)
+  })
+
+  it('credits every animal once on landing and alternates groups with park jumps and boulders', () => {
+    for (let powder of [false, true]) {
+      let game = challenge(height, { x: 0, z: 0 }, () => undefined, powder, true)
+      let { crossing, result, state } = game
+      let features = new Set<string>()
+      let notices: string[] = []
+      for (let i = 0; i < 120 * 45 && !result.rocks; i++) {
+        let j = game.park!.jump
+        if (j.active) features.add(j.kind)
+        let wildlife = crossing.active && crossing.jumpNow && crossing.age > 2.14
+        let rock = j.active && j.kind === 'Boulder gap' && j.distance > 0 && j.distance < state.speed * 0.65
+        let previous = result.sweeps
+        let vaults = result.vaults
+        game.step(dt, { ...neutral, jump: !state.air && (wildlife || rock) })
+        if (state.air) assert.equal(result.vaults, vaults)
+        if (result.sweeps > previous) {
+          assert.equal(crossing.cleared, 3)
+          assert.equal(result.vaults, vaults + 3)
+          let raw = (crossing.moose ? 3750 : 3000) + 1000 + Math.round(state.airTime * 100)
+          assert.equal(result.lastAward, raw * result.combo)
+          notices.push(result.notice)
+        }
+      }
+      assert.deepEqual(Array.from(features), ['Cliff drop', 'Kicker', 'Boulder gap'])
+      let order = ['Bear sweep!', 'Moose sweep!']
+      assert.deepEqual(notices, powder ? order.reverse() : order)
+      assert.equal(result.rocks, 1)
+      assert.equal(result.lastAward, (800 + Math.round(state.airTime * 100)) * result.combo)
+      assert.equal(result.dodges, 0)
+      assert.ok(!state.finished)
+    }
+  })
+
+  it('lets a rider brake for a pack or crash into either species without collecting a vault', () => {
+    for (let powder of [false, true]) {
+      for (let brake of [false, true]) {
+        let game = challenge(height, { x: 0, z: 0 }, () => undefined, powder, true)
+        let { crossing, result } = game
+        for (let i = 0; i < 120 * 23 && !result.ending && !result.dodges; i++) {
+          game.step(dt, { ...neutral, brake: brake && crossing.active })
+        }
+        assert.equal(result.ending, brake ? undefined : powder ? 'moose' : 'bear')
+        assert.ok(crossing.age > 2.5)
+        assert.equal(result.vaults, 0)
+        assert.equal(result.sweeps, 0)
+        assert.equal(result.dodges, Number(brake))
+      }
+    }
+  })
+
+  it('requires a real jump or a wide line through the boulder section', () => {
+    for (let bypass of [false, true]) {
+      let game = play()
+      let j = game.park!.jump
+      j.kind = 'Boulder gap'
+      j.rise = 0
+      if (bypass) j.x += 4
+      for (let i = 0; i < 600 && !game.result.ending && j.active; i++) game.step(dt, neutral)
+      assert.equal(game.result.ending, bypass ? undefined : 'rock')
+      assert.equal(game.result.rocks, 0)
+      assert.equal(game.result.jumps, 0)
+    }
   })
 
   it('rewards linked turns, leaves room to go around a jump and caps chains at five', () => {

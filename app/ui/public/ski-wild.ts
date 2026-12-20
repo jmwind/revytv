@@ -3,9 +3,9 @@ import type { Grid, Rider } from './ski-course.ts'
 import { treeMesh } from './ski-forest.ts'
 import { snowHeight, type Drop } from './ski-free.ts'
 import { challenge } from './ski-challenge.ts'
-import { halfWidth, profile, runIn, type Park } from './ski-park.ts'
+import { cornice, halfWidth, profile, rocks, runIn, type Park } from './ski-park.ts'
 import { modelParts } from './mountain-lifts.ts'
-import { grizzly } from './ski-bear.ts'
+import { wildlife as createWildlife } from './ski-bear.ts'
 import { RESORT_LIFTS } from './mackenzie-terrain.ts'
 import { latLonToXZ } from './terrain-data.ts'
 import { overhead } from './ski-compass.ts'
@@ -68,11 +68,21 @@ export function freeMountain(
     let trees = treeMesh(atlas, (radius * 2 + 1) ** 2)
     trees.instanceMatrix.setUsage(T.DynamicDrawUsage)
     let tree = new T.Matrix4()
-    let bear = grizzly()
-    let stunts = stuntLine(run.park!, height, field.material.uniforms.landing!.value)
-    let wildlife = new T.Group().add(bear.root, stunts.group)
+    let animals = createWildlife()
+    let stunts = stuntLine(
+      run.park!,
+      height,
+      field.material.uniforms.landing!.value,
+      noise,
+      shadow,
+      lightView,
+    )
+    let wildlife = new T.Group().add(animals.root, stunts.group)
     // Reserve the first run-in and landing, even on a drop inside the glades.
-    let { dx: alongX, dz: alongZ } = run.park!.jump
+    let lip = run.park!.jump
+    let length = Math.hypot(lip.x - drop.x, lip.z - drop.z) || 1
+    let alongX = (lip.x - drop.x) / length,
+      alongZ = (lip.z - drop.z) / length
     function woods(cx: number, cz: number) {
       trunks.clear()
       let n = 0
@@ -123,7 +133,7 @@ export function freeMountain(
     let prev = -1
     function update(p: Rider) {
       trees.material.uniforms.skier!.value.set(p.x, p.z)
-      bear.update(run.bear, height)
+      animals.update(run.crossing, height)
       stunts.update(p)
       if (Math.abs(p.x - lastX) > 11 || Math.abs(p.z - lastZ) > 11) {
         lastX = Math.round(p.x / 8) * 8
@@ -189,22 +199,125 @@ export function freeMountain(
 }
 export type FreeMountain = ReturnType<typeof freeMountain>
 
+// Broken basalt shoulders and a row of smaller, jumpable boulders. Bake
+// their bases into the hillside when a feature is revealed, in one batch.
+function outcrop(park: Park, height: ReturnType<typeof snowHeight>, noise: T.Texture) {
+  let stones = [...rocks]
+  for (let side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      let ridge = Math.sin(i * 8.1 + side)
+      stones.push({
+        across: side * (4.8 + 0.94 * ridge),
+        distance: i * 1.68 - 0.36,
+        width: 1.7 + 0.35 * ridge,
+        depth: 1.65 + 0.3 * side,
+        rise: (4.25 - i * 0.55) * (1 + ridge * 0.24),
+      })
+      stones.push({
+        across: side * (6.8 + 1.2 * ridge),
+        distance: i * 1.75 - 1.8,
+        width: 1.4,
+        depth: 1.4,
+        rise: (1.6 - i * 0.21) * (1.2 - ridge * 0.42),
+      })
+    }
+  }
+  let stone = new T.SphereGeometry(1, 10, 7)
+  let geometry = T.mergeGeometries(stones.map(() => stone))
+  let face = stone.index!.count
+  let count = stone.getAttribute('position').count
+  let pos = geometry.getAttribute('position')
+  let src = stone.getAttribute('position')
+  stone.dispose()
+  let mesh = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      uniforms: { grain: { value: noise } },
+      vertexShader: `varying vec3 world; varying float cap;
+    void main(){
+      world=position; cap=normal.y;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+      fragmentShader: `varying vec3 world; varying float cap; uniform sampler2D grain;
+    void main(){
+      vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+      vec2 uv=vec2(world.x+.61*world.z,world.y+.32*world.z-.16*world.x);
+      float crag=texture2D(grain,uv*vec2(.014,.036)).r;
+      float chip=texture2D(grain,uv*.13).b;
+      float seam=fract(uv.y*4.8+.46*crag+.25*chip);
+      float l=.48+.48*dot(n,normalize(vec3(.56,.73,-.4)));
+      vec3 rock=mix(vec3(.074,.092,.15),vec3(.42,.43,.44),.52*l+.33*crag+.24*chip);
+      rock*=.7+.3*smoothstep(.03,.28,seam);
+      float layer=cap+.33*crag+.13*chip+.23*n.y;
+      vec3 snow=mix(vec3(.55,.7,.88),vec3(1.,.99,.96),l)+.08*(crag-.5);
+      gl_FragColor=vec4(mix(rock,snow,smoothstep(.82,.92,layer)),1.);
+    }`,
+    }),
+  )
+  mesh.frustumCulled = false
+  function place() {
+    let j = park.jump
+    mesh.visible = j.kind !== 'Kicker'
+    if (!mesh.visible) return
+    let gap = j.kind === 'Boulder gap'
+    geometry.setDrawRange(
+      gap ? 0 : rocks.length * face,
+      (gap ? rocks.length : stones.length - rocks.length) * face,
+    )
+    for (let i = gap ? 0 : rocks.length; i < (gap ? rocks.length : stones.length); i++) {
+      let rock = stones[i]!
+      for (let k = 0; k < count; k++) {
+        let u = src.getX(k),
+          h = src.getY(k),
+          v = src.getZ(k)
+        let fracture = gap
+          ? 1 + 0.068 * Math.sin(u * 7 + v * 5 + i)
+          : 1 + (0.18 - 0.12 * h) * Math.sin(6 * u + 5 * v + 3 * h + i)
+        let across = rock.across + u * rock.width * fracture
+        let d = rock.distance + v * rock.depth * fracture
+        let x = j.x - j.dx * d - j.dz * across
+        let z = j.z - j.dz * d + j.dx * across
+        let y = height(x, z) + rock.rise * (gap ? h : Math.sign(h) * Math.abs(h) ** 0.59 * fracture)
+        pos.setXYZ(i * count + k, x, y, z)
+      }
+    }
+    pos.needsUpdate = true
+  }
+  return { mesh, place }
+}
+
 // A single reusable mesh follows each new world-space takeoff. Sample the
 // same run-in curve as the physics along its length, including on traverses.
-function stuntLine(park: Park, height: ReturnType<typeof snowHeight>, landing: T.Vector3) {
+function stuntLine(
+  park: Park,
+  height: ReturnType<typeof snowHeight>,
+  landing: T.Vector3,
+  noise: T.Texture,
+  shadow: T.Texture,
+  lightView: T.Matrix4,
+) {
   let group = new T.Group()
-  let body = new T.BoxGeometry(halfWidth * 2, 1, runIn, 12, 1, 24)
+  let stone = outcrop(park, height, noise)
+  group.add(stone.mesh)
+  let body = new T.BoxGeometry(halfWidth * 2, 1, runIn, 32, 1, 24)
   let pos = body.getAttribute('position')
   let local = pos.array.slice()
   body.setAttribute('local', new T.BufferAttribute(local, 3))
   let ramp = new T.Mesh(
     body,
     new T.ShaderMaterial({
-      uniforms: { landing: { value: landing } },
-      vertexShader: `varying vec2 world; attribute vec3 local; varying vec3 q;varying vec3 n;
-    void main(){world=position.xz;q=local;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 world; varying vec3 q,n;
+      uniforms: {
+        landing: { value: landing },
+        natural: { value: false },
+        grain: { value: noise },
+        shadow: { value: shadow },
+        lightView: { value: lightView },
+      },
+      vertexShader: `uniform mat4 lightView; varying vec2 light,world; attribute vec3 local; varying vec3 q;varying vec3 n;
+    void main(){light=(lightView*vec4(position,1.)).xy*.5+.5;world=position.xz;q=local;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 light,world; varying vec3 q,n;
     ${landingShader}
+    uniform bool natural; uniform sampler2D grain,shadow;
     void main(){
       float x=abs(q.x);
       float grit=fract(sin(dot(floor(q.xz*46.),vec2(37.1,12.8)))*4375.3);
@@ -213,6 +326,12 @@ function stuntLine(park: Park, height: ReturnType<typeof snowHeight>, landing: T
         float seam=fract(q.y*7.+.56*sin(q.x*2.3)+.2*grit);
         c=mix(vec3(.13,.18,.26),vec3(.35,.39,.45),seam);
         if(q.y>.29)c=vec3(.76,.85,.97);
+      } else if(natural) {
+        float wave=texture2D(grain,world*.006).r-.5;
+        float fleck=texture2D(grain,world*.075).b-.5;
+        float shade=smoothstep(2.,4.4,x);
+        c=mix(vec3(.61,.737,.899),vec3(1.,.99,.968),.39+.28*dot(normalize(n),vec3(.6,.6,-.5))-.43*shade+.32*wave);
+        c+=fleck*.07;
       } else {
         float stripe=q.z-.53*x;
         float chevron=1.-smoothstep(.24,.3,abs(mod(stripe+.8,1.85)-.925));
@@ -220,6 +339,7 @@ function stuntLine(park: Park, height: ReturnType<typeof snowHeight>, landing: T
         else if(x>3.7)c=vec3(.16,.91,1.);
         else if(x<2.4 && stripe<1.45 && stripe> -4.3)c=mix(c,vec3(.025,.45,.95),chevron);
       }
+      c*=1.-texture2D(shadow,light).a*vec3(.4,.3,.19);
       gl_FragColor=vec4(landingZone(c*(.9+.1*n.y),world),1.);
     }`,
     }),
@@ -279,12 +399,24 @@ function stuntLine(park: Park, height: ReturnType<typeof snowHeight>, landing: T
     if (!j.active) return
     if (serial !== j.serial) {
       serial = j.serial
+      stone.place()
+      let natural = j.kind === 'Cliff drop'
+      flags.visible = j.kind === 'Kicker'
+      ramp.visible = j.kind !== 'Boulder gap'
+      ramp.material.uniforms.natural!.value = natural
       for (let i = 0; i < pos.count; i++) {
         let across = local[3 * i]!,
           distance = local[3 * i + 2]! + runIn / 2
-        let x = j.x - j.dx * distance - j.dz * across
-        let z = j.z - j.dz * distance + j.dx * across
-        pos.setXYZ(i, x, height(x, z) + (local[3 * i + 1]! > 0 ? profile(distance, j.rise) + 0.055 : -0.4), z)
+        let d = distance + (natural ? cornice(across) : 0)
+        let x = j.x - j.dx * d - j.dz * across
+        let z = j.z - j.dz * d + j.dx * across
+        pos.setXYZ(
+          i,
+          x,
+          height(x, z) +
+            (local[3 * i + 1]! > 0 ? profile(distance, j.rise, across) + (natural ? 0.012 : 0.055) : -0.4),
+          z,
+        )
       }
       pos.needsUpdate = true
       body.computeVertexNormals()

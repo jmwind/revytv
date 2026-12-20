@@ -413,7 +413,14 @@ export function SkiGame(handle: Handle<GameProps>) {
       )
     }
   }
-  let ending = { tree: 'Tree hugger', bear: 'Bear lunch', base: 'Made it to base!', edge: 'Edge of map' }
+  let ending = {
+    tree: 'Tree hugger',
+    bear: 'Bear lunch',
+    moose: 'Moose collision',
+    rock: 'Rock bottom',
+    base: 'Made it to base!',
+    edge: 'Edge of map',
+  }
   function releaseStick(id?: number) {
     if (stick.release(id) && ring) ring.hidden = true
   }
@@ -520,6 +527,13 @@ export function SkiGame(handle: Handle<GameProps>) {
     if (mode !== 'playing') return
     let dt = previous ? Math.min(0.08, (now - previous) / 1000) : 0
     previous = now
+    let pack = free?.run.crossing
+    if (pack?.active && run.state.air && !reducedMotion.matches) {
+      // Slow the actual simulation through a vault, including the herd
+      // and trick clock, so controls and the landing marker stay in sync.
+      let beat = Math.max(0, 1 - Math.abs(pack.age - 2.9) / 0.52)
+      dt *= 1 - 0.62 * beat * beat * (3 - 2 * beat)
+    }
     input.steer = Number(held('right')) - Number(held('left')) || stick.state.steer
     input.tuck = held('tuck') || stick.state.tuck
     input.brake = held('brake') || stick.state.brake
@@ -567,7 +581,7 @@ export function SkiGame(handle: Handle<GameProps>) {
       detail = '',
       warning = false
     if (free) {
-      let { bear, result, park } = free.run
+      let { crossing, result, park } = free.run
       let tally = '★ ' + result.stars
       if (stars.textContent !== tally) stars.textContent = tally
       let landed = result.jumps + ' jump' + (result.jumps === 1 ? '' : 's')
@@ -579,17 +593,22 @@ export function SkiGame(handle: Handle<GameProps>) {
         prevBurst = result.burst
         prevStars = result.stars
       }
-      warning = bear.active && !bear.cleared && bear.age < 3.06
       let j = park?.jump
-      if (warning) {
+      let species = crossing.moose ? 'Moose' : 'Bear'
+      let size = crossing.animals.length
+      warning = crossing.active && crossing.cleared < size && crossing.age < 3.18
+      if (warning && !p.air) {
+        let herd = crossing.moose ? 'Moose stampede' : 'Bear pack'
         name =
-          bear.dx * Math.cos(p.heading) + bear.dz * Math.sin(p.heading) > 0
-            ? 'Bear crossing →'
-            : '← Bear crossing'
-        detail = bear.age > 2.04 && bear.age < 2.68 && !p.air ? 'Jump now!' : 'Vault +1,000'
+          crossing.dx * Math.cos(p.heading) + crossing.dz * Math.sin(p.heading) > 0
+            ? herd + ' →'
+            : '← ' + herd
+        detail = crossing.jumpNow ? 'Jump now!' : 'Dodge or clear all ' + size
+      } else if (p.air && crossing.active && crossing.age < 4.2) {
+        name = species + ' vault · ' + crossing.cleared + '/' + size
+        detail = trick || (crossing.cleared === size ? 'Stick the landing!' : 'Clear the pack')
       } else if (p.air) {
-        name =
-          trick || (bear.cleared && bear.active ? 'Bear vault' : j?.used && j.active ? 'Big air' : 'Air time')
+        name = trick || (j?.overRock ? 'Boulder gap' : j?.used && j.active ? 'Big air' : 'Air time')
         detail =
           p.airTime.toFixed(1) +
           ' s  ·  ' +
@@ -607,9 +626,20 @@ export function SkiGame(handle: Handle<GameProps>) {
         detail =
           '+' + result.lastAward + ' pts' + (result.combo > 1 ? '  ·  ×' + result.combo + ' combo' : '')
       } else if (j?.active && !j.used && j.distance > 0 && Math.abs(j.across) < 12) {
-        name = (j.rise > 3 ? 'Cliff drop' : 'Kicker') + ' · ' + Math.ceil(j.distance) + ' m'
-        detail =
-          Math.abs(j.across) > 4 ? (j.across > 0 ? '← Carve left' : 'Carve right →') : 'Follow the stars'
+        name = j.kind + ' · ' + Math.ceil(j.distance) + ' m'
+        if (j.kind === 'Boulder gap') {
+          warning = Math.abs(j.across) < 3.25
+          detail = !warning ? 'Stay wide' : j.distance < p.speed * 0.85 ? 'Jump now!' : 'Jump or carve around'
+        } else {
+          detail =
+            Math.abs(j.across) > 4
+              ? j.across > 0
+                ? '← Carve left'
+                : 'Carve right →'
+              : j.popNow
+                ? 'Pop now! +500'
+                : 'Jump at the lip · +500'
+        }
       }
     } else {
       if (p.next !== last) {
@@ -961,8 +991,12 @@ export function SkiGame(handle: Handle<GameProps>) {
                   {total(free.run.result.carves, 'S turn')}
                 </p>
                 <p>
-                  {total(free.run.result.cliffs, 'cliff')} · {total(free.run.result.vaults, 'bear vault')} ·{' '}
+                  {total(free.run.result.cliffs, 'cliff')} · {total(free.run.result.vaults, 'vault')} ·{' '}
                   {total(free.run.result.dodges, 'dodge')}
+                </p>
+                <p>
+                  {total(free.run.result.pops, 'perfect pop')} · {total(free.run.result.rocks, 'rock jump')} ·{' '}
+                  {total(free.run.result.sweeps, 'herd sweep')}
                 </p>
                 {finished ? (
                   <p>
@@ -970,14 +1004,14 @@ export function SkiGame(handle: Handle<GameProps>) {
                       ? 'Base bonus +1,000 pts. Ride up to the Stoke for another lap.'
                       : free.run.result.ending === 'tree'
                         ? 'The tree won this round.'
-                        : free.run.result.ending === 'bear'
-                          ? 'Next time, jump or turn.'
-                          : 'Pick a new line inside the map.'}
+                        : free.run.result.ending === 'edge'
+                          ? 'Pick a new line inside the map.'
+                          : 'Jump at the cue or carve wide to dodge.'}
                   </p>
                 ) : (
                   <p>
-                    Follow the stars. Link landings and S turns within 6 seconds for up to 5× points. Clear a
-                    bear for 1,000.
+                    Jump at the lip for 500 extra points. Clear all three animals in one jump for a
+                    1,000-point bonus. Link moves within 6 seconds for up to 5× points.
                   </p>
                 )}
               </>

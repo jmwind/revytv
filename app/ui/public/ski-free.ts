@@ -48,17 +48,17 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
   let dz = height(p.x, p.z - 14) - height(p.x, p.z + 14)
   p.heading = Math.atan2(dx, -dz)
   p.elevation = start
-  function step(dt: number, input: Controls, park?: Park) {
+  function step(dt: number, input: Controls, park?: Park, extraPop = 0) {
     if (p.finished || dt <= 0) return
     let grounded = !p.air
-    advance(p, dt, input, park)
+    advance(p, dt, input, park, extraPop)
     if (grounded && p.air) {
       let at = predictLanding(p, (at, dt, input) => advance(at, dt, input, park))
       p.landing.x = at.x
       p.landing.z = at.z
     }
   }
-  function advance(p: Rider, dt: number, input: Controls, park?: Park) {
+  function advance(p: Rider, dt: number, input: Controls, park?: Park, extraPop = 0) {
     let ground = p.air <= 0
     p.time += dt
     p.impact = Math.max(0, p.impact - 3 * dt)
@@ -95,6 +95,10 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
       let boost = park && p.speed >= 4 && ((offLip && park.jump.distance <= 0) || (lip > 0 && input.jump))
       if (offLip || (input.jump && !p.impact)) {
         let pop = boost ? 8.7 + p.speed * 0.045 : input.jump ? 6.2 + p.speed * 0.056 : 0
+        if (park && boost && !offLip && park.jump.popNow) {
+          park.jump.perfect = true
+          pop += 1.65
+        } else if (!boost && input.jump) pop += extraPop
         p.air = Math.max(lip, p.lip)
         p.lip = 0
         p.verticalSpeed = pop - (slope * p.speed) / scale
@@ -113,4 +117,17 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
     p.finished = Math.abs(p.x) >= east || Math.abs(p.z) >= south
   }
   return { state: p, step, start }
+}
+
+// Project a hands-off glide only when placing a new feature. A straight
+// ray misses by several metres on a changing fall line near the summit.
+export function glideAhead(height: Height, p: Rider, powder: boolean, tuck: boolean) {
+  let forecast = freeDescent(height, p, powder)
+  let at = forecast.state
+  at.heading = p.heading
+  at.speed = p.speed
+  at.edge = p.edge
+  at.tuck = p.tuck
+  let coast = { steer: 0, brake: false, jump: false, tuck }
+  return { at, step: (dt: number) => forecast.step(dt, coast) }
 }

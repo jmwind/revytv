@@ -19,7 +19,7 @@ gallery.innerHTML = `
     <button class="dismiss" aria-label="Close themes">×</button>
   </header>
   <div class="covers">${collection.map(([id, title]) =>
-    `<button data-theme="${id}"><i></i><span>${title}</span></button>`
+    `<button data-theme="${id}"><span class="print"><i></i><span class="name">${title}</span></span></button>`
   ).join('')}</div>
   <footer><button data-theme="">Truflake Classic</button><span>Saved on this device</span></footer>
 `

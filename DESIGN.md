@@ -13,6 +13,12 @@ Each 200 × 160 row serves both the gallery thumbnail and the overnight snow
 illustration. The sheet and the styles load on demand. The picker in
 `themes.ts` uses the same theme IDs as the stylesheet.
 
+Each theme sets `--cover` for the overnight illustration and gallery preview,
+`--tile` for measurements, `--frame` for panels, `--photo` for webcams and
+report images, and `--button` for controls and forecast days. Optional `--cut`
+polygons and `--punch` masks shape artwork. Keep focus rings outside the masked
+gallery art and preserve the edge-to-edge fullscreen map.
+
 Keep the foreground and sky of each illustration paired. Use `light-dark()`
 for reading surfaces. Preserve the order of measurements, signed trends,
 and Avalanche Canada's danger colours across all designs.

@@ -1,6 +1,6 @@
 import { MathUtils } from './terrain-three.ts'
 import { WIDTH, DEPTH, RELIEF } from './terrain-data.ts'
-import { riderState, flight, type Controls, type Grid } from './ski-course.ts'
+import { riderState, flight, predictLanding, type Controls, type Grid, type Rider } from './ski-course.ts'
 import type { Park } from './ski-park.ts'
 
 const { clamp } = MathUtils
@@ -50,6 +50,15 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
   p.elevation = start
   function step(dt: number, input: Controls, park?: Park) {
     if (p.finished || dt <= 0) return
+    let grounded = !p.air
+    advance(p, dt, input, park)
+    if (grounded && p.air) {
+      let at = predictLanding(p, (at, dt, input) => advance(at, dt, input, park))
+      p.landing.x = at.x
+      p.landing.z = at.z
+    }
+  }
+  function advance(p: Rider, dt: number, input: Controls, park?: Park) {
     let ground = p.air <= 0
     p.time += dt
     p.impact = Math.max(0, p.impact - 3 * dt)
@@ -99,7 +108,7 @@ export function freeDescent(height: Height, drop: Drop, powder = false) {
     p.z = clamp(p.z + vz * travel, -south, south)
     p.s += travel
     p.elevation = height(p.x, p.z)
-    if (!ground || launched) flight(p, dt, before - p.elevation, input, park?.climb())
+    if (!ground || launched) flight(p, dt, before - p.elevation, input, park?.surface(p.x, p.z))
     p.maxSpeed = Math.max(p.maxSpeed, p.speed)
     p.finished = Math.abs(p.x) >= east || Math.abs(p.z) >= south
   }

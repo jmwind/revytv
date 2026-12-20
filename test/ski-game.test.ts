@@ -5,7 +5,7 @@ import * as assert from 'remix/assert'
 
 import { decodeHeights, latLonToXZ, RELIEF } from '../app/ui/public/terrain-data.ts'
 import { SKI_RUNS, ZONE_COORDS } from '../app/ui/public/mackenzie-terrain.ts'
-import { buildCourse, descent, routes, trickName } from '../app/ui/public/ski-course.ts'
+import { buildCourse, descent, routes, trickButton, trickName } from '../app/ui/public/ski-course.ts'
 import { freeDescent, snowHeight, east, south } from '../app/ui/public/ski-free.ts'
 import { challenge } from '../app/ui/public/ski-challenge.ts'
 import { skiStick } from '../app/ui/public/ski-touch.ts'
@@ -284,6 +284,82 @@ describe('Freestyle', () => {
   function play() {
     return challenge(height, { x: 0, z: 0 }, () => undefined, false, true)
   }
+
+  it('distinguishes a hop, two presses within one frame, and a hold without bouncing on landing', () => {
+    for (let kind of ['hop', 'double tap', 'hold']) {
+      let game = freeDescent(height, { x: 0, z: 0 })
+      let button = trickButton()
+      button.press()
+      if (kind === 'double tap') button.press()
+      assert.ok(!button.sample(0, false, game.state))
+      let launches = 0
+      for (let i = 0; i < 310; i++) {
+        let grounded = !game.state.air
+        let jump = button.sample(dt, kind === 'hold', game.state)
+        game.step(dt, { ...neutral, jump })
+        if (grounded && game.state.air) launches++
+      }
+      assert.equal(launches, 1)
+      assert.equal(game.state.trick.flips, kind === 'hop' ? 0 : 1)
+      button.press()
+      button.reset()
+      assert.ok(!button.sample(dt, false, game.state))
+    }
+  })
+
+  it('chains held tricks on a cliff and keeps the same target through rotation changes', () => {
+    let game = play()
+    let button = trickButton()
+    let p = game.state
+    for (let i = 0; i < 750 && !p.air; i++) game.step(dt, neutral)
+    assert.ok(p.air > 0)
+    let target = { ...p.landing }
+    button.press()
+    for (let i = 0; i < 500 && p.air; i++) {
+      game.step(dt, { ...neutral, jump: button.sample(dt, true, p), steer: i > 60 ? 1 : 0 })
+    }
+    assert.equal(p.air, 0)
+    assert.ok(game.result.flips && game.result.spins)
+    assert.deepEqual(p.landing, target)
+    assert.ok(Math.abs(p.airTime - target.time) < 0.02)
+    assert.ok(Math.hypot(p.x - target.x, p.z - target.z) < 0.24)
+  })
+
+  it('predicts a landing on the approach ramp without collecting stars ahead of the rider', () => {
+    let game = play()
+    let p = game.state
+    while (p.s < 12) game.step(dt, neutral)
+    game.step(dt, { ...neutral, jump: true })
+    let target = { ...p.landing }
+    assert.equal(game.result.stars, 0)
+    assert.ok(!game.park!.jump.used)
+    for (let i = 0; i < 320 && p.air; i++) game.step(dt, neutral)
+    assert.ok(p.lip > 0 && !p.air)
+    assert.ok(Math.hypot(p.x - target.x, p.z - target.z) < 0.24)
+  })
+
+  it('projects touchdown across the terrain grids and curved race courses', () => {
+    for (let lite of [false, true]) {
+      let g = terrain(lite)
+      let { lat, lon } = ZONE_COORDS['Lemming Line']!
+      let [x, z] = latLonToXZ(lat, lon)
+      let freeride = freeDescent(snowHeight(g), { x: x * 1000, z: z * 1000 }, true)
+      for (let route of [undefined, ...routes]) {
+        let trail = route && buildCourse(g, route)
+        let run = trail ? descent(trail) : freeride
+        let p = run.state
+        p.speed = 19
+        p.heading += 0.34
+        run.step(dt, { ...neutral, jump: true })
+        let target = { ...p.landing }
+        for (let i = 0; i < 500 && p.air; i++) run.step(dt, neutral)
+        let at = trail ? trail.point(p.s, p.x) : p
+        assert.ok(target.time > 0 && !p.air)
+        assert.ok(Math.abs(p.airTime - target.time) < 0.025)
+        assert.ok(Math.hypot(at.x - target.x, at.z - target.z) < 0.36)
+      }
+    }
+  })
 
   it('rotates in both directions without adding another takeoff impulse or steering the trajectory', () => {
     for (let [move, steer, tuck] of [

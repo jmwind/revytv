@@ -9,7 +9,7 @@ import { grizzly } from './ski-bear.ts'
 import { RESORT_LIFTS } from './mackenzie-terrain.ts'
 import { latLonToXZ } from './terrain-data.ts'
 import { overhead } from './ski-compass.ts'
-import { snowSurface } from './ski-snow.ts'
+import { landingShader, snowSurface } from './ski-snow.ts'
 
 export function freeMountain(
   grid: Grid,
@@ -69,7 +69,7 @@ export function freeMountain(
     trees.instanceMatrix.setUsage(T.DynamicDrawUsage)
     let tree = new T.Matrix4()
     let bear = grizzly()
-    let stunts = stuntLine(run.park!, height)
+    let stunts = stuntLine(run.park!, height, field.material.uniforms.landing!.value)
     let wildlife = new T.Group().add(bear.root, stunts.group)
     // Reserve the first run-in and landing, even on a drop inside the glades.
     let { dx: alongX, dz: alongZ } = run.park!.jump
@@ -147,7 +147,7 @@ export function freeMountain(
       if (delta > 0) {
         trailX.copyWithin(delta, 0)
         trailZ.copyWithin(delta, 0)
-        trailX.fill(p.air ? NaN : p.x, 0, delta)
+        trailX.fill(p.air || p.lip ? NaN : p.x, 0, delta)
         trailZ.fill(p.z, 0, delta)
         prev += delta
       }
@@ -155,11 +155,22 @@ export function freeMountain(
       cuts.fill(100)
       let ax = Math.cos(p.heading),
         az = Math.sin(p.heading)
+      // Fast turns can skip half-metre bins between frames. Interpolate
+      // between consecutive contacts, leaving airborne sections untouched.
+      let last = p.air || p.lip ? NaN : 0
+      let lateral = 0
       for (let i = 0; i <= Math.min(16, prev); i++) {
         let x = trailX[i]! - p.x,
           z = trailZ[i]! - p.z
-        let k = Math.round(2 * (z * ax - x * az))
-        if (k >= 0 && k <= 16) cuts[k] = x * ax + z * az
+        let along = 2 * (z * ax - x * az)
+        let across = x * ax + z * az
+        if (along > last) {
+          for (let k = Math.max(0, Math.ceil(last)); k <= Math.min(16, along); k++) {
+            cuts[k] = lateral + (across - lateral) * ((k - last) / (along - last))
+          }
+        }
+        last = along
+        lateral = across
       }
     }
     return { field, trees, shade, noise, update, wildlife }
@@ -180,7 +191,7 @@ export type FreeMountain = ReturnType<typeof freeMountain>
 
 // A single reusable mesh follows each new world-space takeoff. Sample the
 // same run-in curve as the physics along its length, including on traverses.
-function stuntLine(park: Park, height: ReturnType<typeof snowHeight>) {
+function stuntLine(park: Park, height: ReturnType<typeof snowHeight>, landing: T.Vector3) {
   let group = new T.Group()
   let body = new T.BoxGeometry(halfWidth * 2, 1, runIn, 12, 1, 24)
   let pos = body.getAttribute('position')
@@ -189,9 +200,11 @@ function stuntLine(park: Park, height: ReturnType<typeof snowHeight>) {
   let ramp = new T.Mesh(
     body,
     new T.ShaderMaterial({
-      vertexShader: `attribute vec3 local; varying vec3 q;varying vec3 n;
-    void main(){q=local;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 q,n;
+      uniforms: { landing: { value: landing } },
+      vertexShader: `varying vec2 world; attribute vec3 local; varying vec3 q;varying vec3 n;
+    void main(){world=position.xz;q=local;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 world; varying vec3 q,n;
+    ${landingShader}
     void main(){
       float x=abs(q.x);
       float grit=fract(sin(dot(floor(q.xz*46.),vec2(37.1,12.8)))*4375.3);
@@ -207,7 +220,7 @@ function stuntLine(park: Park, height: ReturnType<typeof snowHeight>) {
         else if(x>3.7)c=vec3(.16,.91,1.);
         else if(x<2.4 && stripe<1.45 && stripe> -4.3)c=mix(c,vec3(.025,.45,.95),chevron);
       }
-      gl_FragColor=vec4(c*(.9+.1*n.y),1.);
+      gl_FragColor=vec4(landingZone(c*(.9+.1*n.y),world),1.);
     }`,
     }),
   )

@@ -130,6 +130,29 @@ export function snowfield(
   return { field, noise, carve }
 }
 
+// Project onto the same fragments as the ground and kickers. The inner
+// ring closes on the predicted contact point as the flight runs out.
+export const landingShader = `
+  uniform vec3 landing;
+  vec3 landingZone(vec3 snow, vec2 world) {
+    if(landing.z<=0.) return snow;
+    vec2 q=world-landing.xy;
+    float r=length(q);
+    float aa=clamp(fwidth(r)*.6,.015,.18);
+    if(r>2.9) return snow;
+    float rim=abs(r-2.15);
+    float timer=abs(r-1.72*landing.z);
+    vec3 blue=vec3(.015,.26,.69), navy=vec3(.015,.11,.29);
+    vec3 col=mix(snow,blue,.25*(1.-smoothstep(2.,2.42,r)));
+    col=mix(col,navy,1.-smoothstep(.17-aa,.17+aa,rim));
+    col=mix(col,vec3(.06,1.,1.),1.-smoothstep(.092-aa,.092+aa,rim));
+    col=mix(col,blue,1.-smoothstep(.075-aa,.075+aa,timer));
+    col=mix(col,navy,1.-smoothstep(.41-aa,.41+aa,r));
+    col=mix(col,vec3(1.,.8,.13),1.-smoothstep(.26-aa,.26+aa,r));
+    return col;
+  }
+`
+
 export function snowSurface(
   geometry: T.BufferGeometry,
   shade: T.Texture,
@@ -151,6 +174,8 @@ export function snowSurface(
         track: { value: track },
         cuts: { value: cuts },
         cutStart: { value: 0 },
+        landing: { value: new T.Vector3() },
+        deep: { value: 0 },
         noiseTile: { value: noise },
         shade: { value: shade },
         shadow: { value: shadow },
@@ -175,6 +200,8 @@ export function snowSurface(
       uniform sampler2D noiseTile, shade, shadow, powder;
       uniform float cuts[17], cutStart;
       uniform vec3 shadeBounds, track;
+      uniform float deep;
+      ${landingShader}
       void main(){
         vec2 uv = ${length ? `vec2(.5+trail.x/${border * 2}.0, (trail.y+${margin}.0)/${length + 2 * margin}.0)` : '(p.xz-shadeBounds.xy)/shadeBounds.z+.5'};
 
@@ -183,22 +210,29 @@ export function snowSurface(
         ${length ? '' : 'forest*=1.-smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5)));'}
         float rider=texture2D(shadow,light).a;
         float penumbra=1.-(1.-forest)*(1.-rider*.92);
-        vec2 t=trail * vec2(.86,.34);
-        vec3 granules=texture2D(noiseTile,t*.155).rgb;
-        vec3 ripple=texture2D(noiseTile,t*.016).rgb;
-        vec3 drift=texture2D(noiseTile,t*.0024).rgb;
+        // Metre-scale wind pillows, rippled crust and grains. Shading the
+        // height differences keeps the highlights anchored as the camera pans.
+        vec2 t=mat2(.84,-.54,.54,.84)*trail;
+        vec2 windUV=t*vec2(.0032,.00165);
+        vec3 drift=texture2D(noiseTile,windUV).rgb;
+        vec3 ripple=texture2D(noiseTile,t*vec2(.018,.009)+drift.xy*.006).rgb;
+        vec3 granules=texture2D(noiseTile,t*.102).rgb;
+        float bank=texture2D(noiseTile,windUV+vec2(.0019,.0008)).r-drift.r;
+        float ridge=texture2D(noiseTile,t*vec2(.018,.009)+drift.xy*.006+vec2(.0017,.0006)).g-ripple.g;
+        float closeup=1.-smoothstep(5.,62.,d);
+        float variation=(bank*.18+ridge*.082)*(.24+.76*closeup)*(1.+.25*deep)+(granules.r-.5)*.067;
         float sun=dot(normalize(n),normalize(vec3(.65,.67,-.3)));
-        float variation=(granules.r-.5)*.085+(ripple.g-.5)*.071+(drift.b-.5)*.087;
-        vec3 snow = mix(vec3(.58,.705,.875),vec3(1.01,.997,.96),smoothstep(.13,.86,sun+variation));
-        snow += variation + .12*smoothstep(.9,1.,granules.b);
+        float lit=smoothstep(-.29,1.05,sun+variation+.13*(drift.b-.5));
+        vec3 snow=mix(vec3(.53,.665,.845),vec3(1.,.987,.958),lit);
+        snow+=variation*vec3(.74,.63,.47)+.16*smoothstep(.86,.98,granules.b);
         ${
           ice
             ? `
         // Blue pockets of shade and gold light on wind-packed ripples.
         float grit=texture2D(powder,trail*.094+ripple.xy*.012).g-.82;
         float wind=texture2D(powder,trail*vec2(.27,.145)).r-.75;
-        float bank=smoothstep(.44,.72,drift.r + .2*variation + .23*grit);
-        vec3 lightSnow=mix(vec3(.63,.728,.877),vec3(1.,.882,.757),.28+.72*bank);
+        float warmth=smoothstep(.44,.72,drift.r + .2*variation + .23*grit);
+        vec3 lightSnow=mix(vec3(.63,.728,.877),vec3(1.,.882,.757),.28+.72*warmth);
         snow=lightSnow+grit*.71+wind*.42+variation*.84;
         snow += vec3(1.,.76,.51)*smoothstep(.88,.99,granules.b)*.24;
         `
@@ -224,11 +258,16 @@ export function snowSurface(
           if(cuts[k]<90. && cuts[k+1]<90.) {
             float x=mix(cuts[k],cuts[k+1],fract(along));
             float groove=abs(abs(local.x-x)-.184);
-            snow += .09*(1.-smoothstep(.045,.12,groove))-.235*(1.-smoothstep(.028,.067,groove));
+            float lip=.076+deep*.038+.04*(ripple.r-.5);
+            float trench=1.-smoothstep(.02,lip,groove);
+            float rim=1.-smoothstep(.0,.095,abs(groove-lip));
+            vec3 cut=vec3(.1,.095,.08)*rim-vec3(.19,.136,.081)*trench;
+            cut-=vec3(.05,.037,.021)*deep*(1.-smoothstep(.18,.47,abs(local.x-x)));
+            snow+=cut*(1.-smoothstep(10.,16.,along));
           }
         }
         ${ice ? 'snow=mix(snow,snow*vec3(.47,.634,.94),penumbra);' : 'snow*=1.-penumbra*vec3(.42,.31,.185);'}
-        gl_FragColor=vec4(mix(snow,vec3(.66,.765,.88),smoothstep(28.,560.,d)),
+        gl_FragColor=vec4(landingZone(mix(snow,vec3(.66,.765,.88),smoothstep(28.,560.,d)),p.xz),
           ${length ? '1.' : '1.-smoothstep(195.,680.,d)'});
       }
     `,

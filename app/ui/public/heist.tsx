@@ -1,6 +1,6 @@
 import { css, on, ref, type Handle } from 'remix/component'
 import type { Texture, WebGLRenderer } from './terrain-three.ts'
-import { type Controls, type Grid } from './ski-course.ts'
+import { trickButton, type Controls, type Grid } from './ski-course.ts'
 import { skiScene } from './ski-scene.ts'
 import { snowAudio } from './ski-audio.ts'
 import { morning, horizon, dress } from './heist-light.ts'
@@ -276,6 +276,8 @@ export function PowHeist(handle: Handle<Props>) {
     best = 0
   let sound: ReturnType<typeof snowAudio> | undefined
   let keys = new Set<string>()
+  let jump = trickButton()
+  let jumpPointer = -1
   let queued = false,
     pointer = -1,
     originX = 0,
@@ -289,6 +291,8 @@ export function PowHeist(handle: Handle<Props>) {
     cancelAnimationFrame(frame)
     last = 0
     keys.clear()
+    jump.reset()
+    jumpPointer = -1
     pointer = -1
     side = forward = 0
     queued = false
@@ -408,7 +412,7 @@ export function PowHeist(handle: Handle<Props>) {
         if (result === 'late') return fail('Cabin 01 left without you. Vale just put a paywall on Tuesday.')
       } else if (chase) {
         let progress = chase.progress
-        input.jump = action && i === 0
+        input.jump = jump.sample(dt / count, keys.has(' ') || jumpPointer !== -1, chase.p)
         let result = chase.step(dt / count, input)
         if (chase.progress > progress) ping = true
         if (result === 'won') return finish()
@@ -502,7 +506,11 @@ export function PowHeist(handle: Handle<Props>) {
         if (!active() || paused || e.button !== 0 || (e.target as Element).closest('button')) return
         e.preventDefault()
         if (e.clientX > host.getBoundingClientRect().left + host.clientWidth * 0.5) {
-          queued = true
+          if (stage === 'ski') {
+            host.setPointerCapture(e.pointerId)
+            jumpPointer = e.pointerId
+            jump.press()
+          } else queued = true
           return
         }
         if (pointer !== -1) return
@@ -527,6 +535,7 @@ export function PowHeist(handle: Handle<Props>) {
       host.addEventListener(
         evt,
         (e) => {
+          if (e.pointerId === jumpPointer) jumpPointer = -1
           if (e.pointerId === pointer) {
             pointer = -1
             side = forward = 0
@@ -562,7 +571,10 @@ export function PowHeist(handle: Handle<Props>) {
         if (key === ' ' && e.target instanceof HTMLButtonElement) return
         e.preventDefault()
         keys.add(key)
-        if (key === ' ' && !e.repeat) queued = true
+        if (key === ' ' && !e.repeat) {
+          if (stage === 'ski') jump.press()
+          else queued = true
+        }
       },
       { signal },
     )
@@ -638,7 +650,7 @@ export function PowHeist(handle: Handle<Props>) {
             <div class="radio" role="status" mix={ref((n) => (radio = n))}></div>
             <div class="tips keys">
               {chase
-                ? '← → Steer · ↑ Tuck · ↓ Brake · Space Jump'
+                ? 'Arrows / WASD · Space to jump · Hold to trick'
                 : 'WASD / Arrows Move · Space Shove · Stay out of red circles'}
             </div>
             <div class="touch">

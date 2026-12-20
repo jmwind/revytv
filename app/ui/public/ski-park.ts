@@ -72,8 +72,15 @@ export function jumpLine(p: Rider, height: Height, treeAt: (x: number, z: number
   function climb() {
     if (!jump.active || jump.used) return 0
     locate()
-    if (Math.abs(jump.across) > halfWidth || jump.distance < 0 || jump.distance > runIn) return 0
-    return profile(jump.distance, jump.rise)
+    return surface(p.x, p.z)
+  }
+  function surface(x: number, z: number) {
+    if (!jump.active || jump.used) return 0
+    x -= jump.x
+    z -= jump.z
+    let distance = -x * jump.dx - z * jump.dz
+    if (Math.abs(z * jump.dx - x * jump.dz) > halfWidth || distance < 0 || distance > runIn) return 0
+    return profile(distance, jump.rise)
   }
   function launch(speed: number) {
     jump.used = true
@@ -102,7 +109,7 @@ export function jumpLine(p: Rider, height: Height, treeAt: (x: number, z: number
     }
     return count
   }
-  return { jump, stars, prepare, climb, launch, collect }
+  return { jump, stars, prepare, climb, surface, launch, collect }
 }
 export function profile(distance: number, rise: number) {
   return rise * Math.max(0, 1 - distance / runIn) ** 2

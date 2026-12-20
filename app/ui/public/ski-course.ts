@@ -112,6 +112,31 @@ export interface Controls {
   jump: boolean
 }
 
+// Keep quick taps between animation frames. A hold only requests rotations
+// in the current flight, so landing with Space down cannot launch again.
+export function trickButton() {
+  let taps = 0,
+    duration = 0
+  return {
+    press() {
+      taps = Math.min(3, taps + 1)
+      duration = 0
+    },
+    reset() {
+      taps = duration = 0
+    },
+    sample(dt: number, held: boolean, p: Rider) {
+      if (!dt) return false
+      duration = held ? duration + dt : 0
+      if (taps) {
+        taps--
+        return true
+      }
+      return duration >= 0.22 && p.air > 0 && !p.trick.move && !p.trick.queued
+    },
+  }
+}
+
 export function riderState() {
   return {
     z: 0,
@@ -127,6 +152,7 @@ export function riderState() {
     hits: 0,
     air: 0,
     lip: 0,
+    landing: { x: 0, z: 0, time: 0 },
     trick: { move: '', queued: '', progress: 0, direction: 1, flips: 0, spins: 0, name: '' },
     verticalSpeed: 0,
     impact: 0,
@@ -141,7 +167,16 @@ export function descent(course: Course, powder = false) {
   let state = riderState()
   function step(dt: number, input: Controls) {
     if (state.finished || dt <= 0) return
-    let p = state
+    let grounded = !state.air
+    advance(state, dt, input)
+    if (grounded && state.air) {
+      let at = predictLanding(state, advance)
+      let point = course.point(at.s, at.x)
+      state.landing.x = point.x
+      state.landing.z = point.z
+    }
+  }
+  function advance(p: Rider, dt: number, input: Controls) {
     let before = course.height(p.s, p.x)
     let grade = clamp((course.height(p.s - 3, p.x) - course.height(p.s + 3, p.x)) / 6, 0.08, 0.8)
     let grounded = p.air <= 0
@@ -186,7 +221,18 @@ export function descent(course: Course, powder = false) {
   }
   return { state, step }
 }
-export type Rider = ReturnType<typeof descent>['state']
+export type Rider = ReturnType<typeof riderState>
+
+// Heading and speed are locked in the air except at race boundaries.
+// Replay just the movement step once at takeoff, with no game events,
+// so the target accounts for the actual terrain, banks and ramp profile.
+export function predictLanding(p: Rider, advance: (at: Rider, dt: number, input: Controls) => void) {
+  let at = { ...p, trick: { ...p.trick } }
+  let coast = { steer: 0, brake: false, tuck: false, jump: false }
+  for (let i = 0; at.air && !at.finished && i < 360; i++) advance(at, 1 / 60, coast)
+  p.landing.time = at.air ? 0 : at.airTime
+  return at
+}
 
 // A second jump press is a trick request, never another vertical impulse.
 // Use closing speed relative to the slope so a steeper landing gives the

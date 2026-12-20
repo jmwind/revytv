@@ -279,8 +279,11 @@ and select **Drop in**. Each missed gate adds three seconds. Best adjusted
 times stay in this browser.
 
 On a phone, drag anywhere on the left half to steer, up to tuck or down to
-brake. Tap the right half to jump while holding a turn. With a keyboard,
-use the arrows or WASD, Space to jump and P to pause or resume.
+brake. Tap the right half to jump. On a keyboard, use ←/A and →/D to turn,
+↑/W to tuck, ↓/S to brake, Space to jump and P to pause or resume.
+Tap again in the air for a trick or hold the jump control to chain tricks.
+The blue ring marks the predicted landing on the snow. Its inner circle
+shrinks as you reach the ground.
 
 **Powder day** adds windblown flakes, deeper spray and more drag in both
 modes. Powder and regular best scores and race times are stored separately

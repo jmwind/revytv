@@ -1,6 +1,6 @@
 import { css, on, ref, type Handle } from 'remix/component'
 import type { Texture, WebGLRenderer } from './terrain-three.ts'
-import { buildCourse, descent, routes, trickName, type Controls, type Grid } from './ski-course.ts'
+import { buildCourse, descent, routes, trickButton, trickName, type Controls, type Grid } from './ski-course.ts'
 import { snowAudio } from './ski-audio.ts'
 import type { FreeMountain } from './ski-wild.ts'
 import { skiStick } from './ski-touch.ts'
@@ -163,21 +163,7 @@ const style = css({
     textShadow: '0 2px #c76403,0 0 8px #ffb20d',
     opacity: 0,
   },
-  '& .trick-tip': {
-    position: 'absolute',
-    bottom: 'max(var(--gap),env(safe-area-inset-bottom))',
-    left: '50%',
-    transform: 'translateX(-50%)',
-    padding: '7px 13px',
-    borderRadius: '7px',
-    background: '#0d2240df',
-    color: '#fff',
-    textAlign: 'center',
-    font: '600 14px/1.4 var(--font-cond)',
-    pointerEvents: 'none',
-  },
   '@media (max-width: 860px)': {
-    '& .trick-tip': { display: 'none' },
     '& .stunt': { top: 'max(232px,28%)', maxWidth: '88%' },
     '& .freestyle': { padding: '8px 10px', gap: '3px' },
   },
@@ -225,9 +211,23 @@ const style = css({
     padding: '8px 12px',
   },
   '& .pads': { bottom: 'max(var(--gap),env(safe-area-inset-bottom))', alignItems: 'end' },
-  '& .pads div': { display: 'flex', gap: '5px' },
-  '& .pads button': { fontSize: '15px', height: '52px', minWidth: '54px', padding: '7px' },
-  '& .pads .turn': { fontSize: '23px' },
+  '& .pads div': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '5px',
+    padding: '6px',
+    borderRadius: '10px',
+    background: '#0d2240e0',
+    color: '#fff',
+    font: '600 15px/1.2 var(--font-cond)',
+  },
+  '& .pads span': { paddingInline: '6px' },
+  '& .pads button': { fontSize: '20px', height: '38px', minWidth: '38px', padding: '4px' },
+  '& .pads .space': { fontSize: '15px', paddingInline: '20px' },
+  '@media (max-width: 650px)': {
+    '& .pads span': { display: 'none' },
+    '& .pads .space': { paddingInline: '10px' },
+  },
   '& .speed': { font: '600 26px var(--font-cond)', display: 'flex', alignItems: 'baseline', gap: '6px' },
   '& .line': {
     position: 'absolute',
@@ -310,7 +310,7 @@ const style = css({
   },
   '@media (max-width: 550px), (max-height: 550px)': {
     '& .chrome button, & .title': { fontSize: '14px', padding: '8px 9px' },
-    '& .pads button': { minWidth: '43px', fontSize: '13px', padding: '5px' },
+    '& .pads button': { minWidth: '32px', padding: '3px' },
     '& .pads div': { gap: '3px' },
     '& .readings': { top: 'calc(max(var(--gap),env(safe-area-inset-top)) + 43px)' },
     '& .keys': { display: 'none' },
@@ -434,6 +434,7 @@ export function SkiGame(handle: Handle<GameProps>) {
     count: HTMLElement,
     toast: HTMLElement,
     progress: HTMLElement
+  let jump = trickButton()
   let keys = new Set<string>(),
     touches = new Map<number, string>()
   let input: Controls = { steer: 0, tuck: false, brake: false, jump: false }
@@ -441,7 +442,7 @@ export function SkiGame(handle: Handle<GameProps>) {
     previous = 0,
     messageUntil = 0
   function held(name: string) {
-    if (keys.has(name)) return true
+    for (let code of keys) if (actions.get(code) === name) return true
     for (let action of touches.values()) if (action === name) return true
     return false
   }
@@ -471,6 +472,7 @@ export function SkiGame(handle: Handle<GameProps>) {
   function stop() {
     cancelAnimationFrame(frame)
     previous = 0
+    jump.reset()
     keys.clear()
     touches.clear()
     releaseStick()
@@ -524,9 +526,11 @@ export function SkiGame(handle: Handle<GameProps>) {
     let p = run.state,
       last = p.next,
       hits = p.hits
+    let holding = held('jump')
     for (let t = dt; t > 0; t -= 1 / 120) {
-      run.step(Math.min(t, 1 / 120), input)
-      input.jump = false
+      let step = Math.min(t, 1 / 120)
+      input.jump = jump.sample(step, holding, p)
+      run.step(step, input)
     }
     world?.draw(p, input, dt, false)
     sound?.update(
@@ -592,12 +596,12 @@ export function SkiGame(handle: Handle<GameProps>) {
           (trick
             ? p.trick.move
               ? touch
-                ? 'Tap to chain'
-                : 'Space to chain'
+                ? 'Hold to chain'
+                : 'Hold Space to chain'
               : '+' + 300 * (p.trick.flips + p.trick.spins) + ' trick pts'
             : touch
-              ? 'Tap again to flip'
-              : 'Space again to flip')
+              ? 'Tap or hold to flip'
+              : 'Tap or hold Space')
       } else if (p.time < result.until) {
         name = result.notice
         detail =
@@ -658,7 +662,9 @@ export function SkiGame(handle: Handle<GameProps>) {
         let x = e.clientX - bounds.left,
           y = e.clientY - bounds.top
         if (x >= bounds.width / 2) {
-          input.jump = true
+          host.setPointerCapture(e.pointerId)
+          touches.set(e.pointerId, 'jump')
+          jump.press()
           return
         }
         if (!stick.press(e.pointerId, e.clientX, e.clientY)) return
@@ -680,7 +686,14 @@ export function SkiGame(handle: Handle<GameProps>) {
       { signal },
     )
     for (let event of ['pointercancel', 'lostpointercapture', 'pointerup'] as const) {
-      host.addEventListener(event, (e) => releaseStick(e.pointerId), { signal })
+      host.addEventListener(
+        event,
+        (e) => {
+          touches.delete(e.pointerId)
+          releaseStick(e.pointerId)
+        },
+        { signal },
+      )
     }
     window.addEventListener('resize', () => releaseStick(), { signal })
     window.addEventListener('blur', pause, { signal })
@@ -719,12 +732,13 @@ export function SkiGame(handle: Handle<GameProps>) {
         let action = actions.get(e.code)
         if (!action || mode !== 'playing') return
         e.preventDefault()
-        if (action === 'jump' && !e.repeat) input.jump = true
-        keys.add(action)
+        if (e.repeat) return
+        if (action === 'jump') jump.press()
+        keys.add(e.code)
       },
       { signal },
     )
-    window.addEventListener('keyup', (e) => keys.delete(actions.get(e.code) ?? ''), { signal })
+    window.addEventListener('keyup', (e) => keys.delete(e.code), { signal })
     signal.addEventListener('abort', () => {
       stop()
       observer.disconnect()
@@ -737,14 +751,14 @@ export function SkiGame(handle: Handle<GameProps>) {
     return (
       <button
         type="button"
-        class={name === 'left' || name === 'right' ? 'turn' : ''}
-        aria-label={name}
+        class={name === 'jump' ? 'space' : ''}
+        aria-label={name === 'jump' ? 'Space to jump or trick' : name}
         mix={[
           on('pointerdown', (e) => {
             e.preventDefault()
             e.currentTarget.setPointerCapture(e.pointerId)
             touches.set(e.pointerId, name)
-            if (name === 'jump') input.jump = true
+            if (name === 'jump') jump.press()
           }),
           on('lostpointercapture', (e) => {
             touches.delete(e.pointerId)
@@ -866,7 +880,6 @@ export function SkiGame(handle: Handle<GameProps>) {
                 <i key={i}>★</i>
               ))}
             </div>
-            <div class="trick-tip">Space twice to flip · ↑ Frontflip · ← → Spin</div>
             <div
               class="touch-help"
               aria-hidden="true"
@@ -881,7 +894,7 @@ export function SkiGame(handle: Handle<GameProps>) {
               <span>
                 Tap to jump
                 <br />
-                Tap again to flip
+                Hold to flip
                 <br />
                 Turn + tap to spin
               </span>
@@ -903,12 +916,14 @@ export function SkiGame(handle: Handle<GameProps>) {
             <div class="pads">
               <div>
                 {pad('left', '←')}
+                {pad('tuck', '↑')}
+                {pad('brake', '↓')}
                 {pad('right', '→')}
+                <span>or WASD</span>
               </div>
               <div>
-                {pad('brake', 'Brake')}
-                {pad('tuck', 'Tuck')}
-                {pad('jump', 'Jump')}
+                {pad('jump', 'Space')}
+                <span>Tap to jump · Hold for tricks</span>
               </div>
             </div>
           </>
@@ -1017,15 +1032,15 @@ export function SkiGame(handle: Handle<GameProps>) {
             )}
             {!finished && (
               <p class="gesture">
-                Drag on the left to steer, up to tuck and down to brake. Tap right to jump. Tap again for a
-                backflip, tuck for a frontflip or steer for a 360.
+                Drag on the left to steer, up to tuck and down to brake. Tap right to jump. Tap again
+                or hold to flip. Tuck for a frontflip or steer for a 360.
               </p>
             )}
             {!finished && (
               <p class="keys">
-                ← → Carve · ↑ Tuck · ↓ Brake · Space Jump
+                Arrows or WASD · ↑ Tuck · ↓ Brake
                 <br />
-                Press Space again to flip. Add ↑ for a frontflip or ← → for a 360.
+                Space to jump. Tap again or hold to flip. Tuck for a frontflip or steer for a 360.
               </p>
             )}
             <div class="actions">

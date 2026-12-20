@@ -21,39 +21,37 @@ function release(group: T.Group | T.Scene) {
   for (let m of materials) m.dispose()
 }
 
-function powder(count: number, deep: boolean, ice?: T.Texture) {
+function powder(count: number, deep: boolean) {
   let material = new T.ShaderMaterial({
     transparent: true,
-    uniforms: { flakes: { value: ice } },
+    uniforms: { grain: { value: null } },
     depthWrite: false,
     vertexShader: `
       varying vec2 v;
       varying vec2 offset;
-      varying float fade;
+      varying float fade, chip;
       void main(){
         vec4 eye = viewMatrix * vec4(instanceMatrix[3].xyz,1.);
         eye.xy += position.xy*instanceMatrix[0][0];
-        fade=instanceMatrix[1][1];
-        v=uv-.5;
-        offset=instanceMatrix[3].xz*.037;
+        chip=instanceMatrix[2][2];
+        fade=instanceMatrix[1][1]*smoothstep(1.6,4.4,-eye.z);
+        v=uv-0.5;
+        offset=instanceMatrix[3].xz*0.057;
         gl_Position=projectionMatrix*eye;
       }
     `,
     fragmentShader: `
-      uniform sampler2D flakes;
+      uniform sampler2D grain;
       varying vec2 v;
       varying vec2 offset;
-      varying float fade;
+      varying float fade, chip;
       void main(){
-        float density=1.-smoothstep(.04,.5,length(v));
-        ${
-          ice
-            ? `
-        float fleck=texture2D(flakes,v*.43+offset).r;
-        float mist=smoothstep(.61,.98,fleck);
-        gl_FragColor=vec4(mix(vec3(.72,.81,.92),vec3(1.,.958,.93),mist),density*fade*(.14+.72*mist));`
-            : 'gl_FragColor=vec4(.95,.98,1.,density*fade);'
-        }
+        float billow=texture2D(grain,offset+v*0.024).r;
+        float frost=texture2D(grain,offset+v*0.142).g;
+        float density=1.-smoothstep(0.02,0.49,length(v)+(0.54-billow)*0.17);
+        float ice=mix(0.16+0.62*billow+0.22*frost,1.,chip);
+        vec3 light=mix(vec3(0.68,0.8,0.95),vec3(1.,1.,1.),clamp(0.18+v.y+0.62*ice+0.46*chip,0.,1.));
+        gl_FragColor=vec4(light,density*fade*ice);
       }
     `,
   })
@@ -65,31 +63,38 @@ function powder(count: number, deep: boolean, ice?: T.Texture) {
     pos: new Vector3(),
     vel: new Vector3(),
     size: 0,
+    chip: false,
   }))
   let m = new T.Matrix4(),
     random = randomSequence(),
     index = 0,
     carry = 0
-  function update(dt: number, p: Rider, right: T.Vector3, input: Controls, base: T.Vector3) {
-    let force = (deep ? 0.62 : 0) + Math.abs(p.edge) + p.impact + (input.brake ? 1 : 0)
-    if (!p.air) carry += dt * count * (0.15 + force * 1.5) * Math.min(1, p.speed / 9)
+  function update(dt: number, p: Rider, right: T.Vector3, forward: T.Vector3, input: Controls, base: T.Vector3) {
+    // Throw powder off the outside edge. The light plume hangs behind
+    // the rider while heavier chips arc out from the tails.
+    let force = (deep ? 0.55 : 0.18) + Math.abs(p.edge) * 0.76 + p.impact * 1.2 + (input.brake ? 0.72 : 0)
+    if (!p.air) carry += dt * count * (0.24 + force * 1.24) * Math.min(1, p.speed / 9)
     while (carry >= 1) {
       carry--
       let part = particles[index++ % count]!
-      let side = random() < 0.5 ? -1 : 1
-      part.pos.copy(base).addScaledVector(right, 0.2 * side)
-      part.vel.copy(right).multiplyScalar((side - p.edge) * (1 + random() * 3) * (0.3 + force))
-      part.vel.y = 1 + random() * (0.6 + force * 2.4)
+      let side = random() < 0.5 + p.edge * 0.29 ? -1 : 1
+      part.chip = random() < 0.43
+      let kick = (side - 0.47 * p.edge) * (0.65 + random() * 1.75) * (0.37 + force)
+      part.pos.copy(base).addScaledVector(right, 0.19 * side).addScaledVector(forward, -0.36 * random())
+      part.vel.copy(right).multiplyScalar(kick).addScaledVector(forward, p.speed * (0.18 + 0.32 * random()))
+      part.vel.y += 0.78 + random() * (0.65 + force * 1.84)
       part.age = 0
-      part.size = random() > (deep ? 0.69 : 0.42) ? 0.08 : deep ? (ice ? 0.28 + random() * 0.43 : 0.88) : 0.44
+      part.size = part.chip ? 0.023 + random() * 0.058 : (deep ? 0.56 : 0.33) * (0.7 + random() * 0.74)
     }
     let visible = 0
     for (let part of particles) {
       if (part.age >= 1) continue
-      part.age += dt * 1.8
-      part.vel.y -= dt * 9.81
+      part.age = Math.min(1, part.age + dt * (part.chip ? 2.4 : 1.85))
+      part.vel.y -= dt * (part.chip ? 9.81 : 4.6)
       part.pos.addScaledVector(part.vel, dt)
-      m.makeScale(part.size * (0.45 + part.age * 2), (1 - part.age) * 0.72, 1).setPosition(part.pos)
+      let size = part.size * (part.chip ? 1 : 0.62 + part.age * 2.2)
+      let opacity = (1 - part.age) * (part.chip ? 0.98 : count > 200 ? 0.4 : 0.6)
+      m.makeScale(size, opacity, Number(part.chip)).setPosition(part.pos)
       mesh.setMatrixAt(visible++, m)
     }
     mesh.count = visible
@@ -99,6 +104,7 @@ function powder(count: number, deep: boolean, ice?: T.Texture) {
     mesh,
     update,
     reset() {
+      carry = 0
       for (let p of particles) p.age = 1
     },
   }
@@ -138,7 +144,7 @@ export function skiScene(
     }
     flakes = deep ? snowfall(lite) : undefined
     if (flakes) scene.add(flakes.mesh)
-    snow = powder((lite ? 95 : 215) * (deep ? 2 : 1), deep, dawn?.ice)
+    snow = powder((lite ? 95 : 215) * (deep ? 2 : 1), deep)
     scene.add(snow.mesh)
     sun.intensity = deep ? 1.24 : 2.05
     ambient.intensity = deep ? 2.24 : 1.85
@@ -172,6 +178,7 @@ export function skiScene(
   let priorRatio = renderer.getPixelRatio()
   let cleanRun: (() => void) | undefined
   let tracks: (p: Rider) => void
+  let surface: T.ShaderMaterial
   let flags: ReturnType<typeof markers> | undefined
   let free: FreeMountain | undefined
   let course: Course
@@ -182,6 +189,7 @@ export function skiScene(
     let group = new T.Group()
     group.add(field, trees, wildlife)
     scene.add(group)
+    surface = field.material
     tracks = update
     flags = undefined
     cleanRun = () => {
@@ -203,6 +211,7 @@ export function skiScene(
     let { trees, shade } = forest(course, atlas)
     let { field, noise, carve } = snowfield(course, shade, shadow.texture, matrix, dawn?.ice)
     let group = new T.Group()
+    surface = field.material
     tracks = carve
     flags = markers(course)
     group.add(field, trees, flags.mesh)
@@ -224,6 +233,10 @@ export function skiScene(
   let follow = 0
   function draw(p: Rider, input: Controls, dt: number, preview: boolean) {
     tracks(p)
+    let landing = p.landing
+    let remaining = p.air && landing.time ? Math.max(0.001, 1 - p.airTime / landing.time) : 0
+    surface.uniforms.landing!.value.set(landing.x, landing.z, remaining)
+    surface.uniforms.deep!.value = Number(!!flakes)
     if (flakes) flakes.clock.value = p.time
     let base = character.position
     if (free) {
@@ -264,13 +277,18 @@ export function skiScene(
     pivot.rotation.set(spin ? 0 : turn, spin ? turn : 0, spin ? 0.22 * Math.sin(turn) : 0, 'YXZ')
     base.y += p.lip
     skier.pose(p)
-    snow.update(dt, p, right, input, base)
+    snow.mesh.material.uniforms.grain!.value = surface.uniforms.noiseTile!.value
+    snow.update(dt, p, right, forward, input, base)
     base.y += p.air + (flakes && !p.air ? 0.004 : 0.024)
     // Keep the horizon stable and let the camera follow the turn after the skis.
     if (!p.s) follow = 0
     follow += ((free ? -p.edge * 0.32 : p.heading * 0.56) - follow) * (1 - Math.exp(-dt * 4))
     let portrait = camera.aspect < 0.9
-    let jumpView = Math.min(1, p.air / 2)
+    // Ease both ends of the move, including when the lip drops away in
+    // a single frame. Keep short hops tighter than long cliff flights.
+    let jumpView = remaining
+      ? T.MathUtils.smoothstep(Math.min(p.airTime, landing.time - p.airTime), 0, 0.46)
+      : 0
     // Rise alongside the skier for the crossing so the bear stays in view.
     let bear = free?.run.bear
     let vault = bear?.active
@@ -278,16 +296,18 @@ export function skiScene(
         T.MathUtils.smoothstep(bear.age, 1.75, 2.35) *
         (1 - T.MathUtils.smoothstep(bear.age, 3.02, 3.74))
       : 0
-    let side = preview ? -0.95 : -follow * 3.5 + jumpView * 1.82 + vault * 2.4
+    // Look down past one shoulder to keep the landing in frame.
+    let side = preview ? -0.95 : -follow * 3.5 + jumpView * (portrait ? 2.65 : 3.6) + vault * 1.6
     let distance = (dawn ? 4.12 : preview && !portrait ? 4.48 : 5.48) + Math.min(1, p.speed * 0.037)
     camera.position.copy(base).addScaledVector(forward, -distance).addScaledVector(right, side)
-    camera.position.y += (dawn ? 1.48 : 1.93) - Math.min(2, p.air) * 0.55 + p.impact * 0.12 + vault * 2.9
+    camera.position.y += (dawn ? 1.48 : 1.93) + jumpView * 1.45 + p.impact * 0.12 + vault * 1.2
     if (free) {
       camera.position.y = Math.max(camera.position.y, free.height(camera.position.x, camera.position.z) + 1.2)
     }
     target.copy(base).addScaledVector(forward, 1.4)
     target.y += (dawn ? 1.12 : preview && portrait ? 0.68 : 1.48) - Math.min(2, p.air) * 0.18
-    target.y -= vault * 1.87
+    target.y -= jumpView * 0.54 + vault * 1.35
+    target.addScaledVector(right, jumpView * (portrait ? 0.8 : 1.1))
     if (preview && !portrait) target.addScaledVector(right, -0.72)
     camera.lookAt(target)
     camera.rotateZ(-p.edge * 0.035)

@@ -435,10 +435,12 @@
 
 /* The gallery has its own neutral paper so neighbouring swatches read true. */
 #theme-gallery {
+  --accent: light-dark(#1856ab, #9ec6ff);
   --sheet: light-dark(#f9f7f0, #18191e);
   --text: light-dark(#1b1920, #fcf8ed);
   --line: light-dark(#d6d3c9, #42434c);
   width: min(800px, 96vw);
+  max-width: 96vw;
   max-height: 94dvh;
   color: var(--text);
   background: var(--sheet);
@@ -447,6 +449,7 @@
   padding: 0;
   overscroll-behavior: contain;
 }
+#theme-gallery[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
 #theme-gallery::backdrop { background: var(--scrim); backdrop-filter: blur(3px) }
 html:has(#theme-gallery[open]) { overflow: hidden }
 #theme-gallery :is(header, footer) {
@@ -454,19 +457,27 @@ html:has(#theme-gallery[open]) { overflow: hidden }
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 14px 20px;
+  padding: 10px 20px;
 }
-#theme-gallery header { position: sticky; z-index: 2; top: 0; border-bottom: 1px solid var(--line) }
-#theme-gallery h2 { margin-right: auto; font: 500 28px/1 var(--font-serif) }
-#theme-gallery button { background: none; cursor: pointer; border: 0; padding: 0 }
-#theme-gallery [role=group] { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px }
-#theme-gallery [data-mode] { font-size: 13px; padding: 6px 12px; font-weight: 600; border-radius: 5px }
+#theme-gallery header { border-bottom: 1px solid var(--line) }
+#theme-gallery h2 { margin-right: auto; font: 500 28px/1 var(--font-serif); padding-top: .15em }
+#theme-gallery button { background: none; cursor: pointer; border: 0; padding: 0; min-height: 44px; min-width: 44px }
+#theme-gallery [role=group] { display: flex; border: 1px solid var(--line); border-radius: 12px; padding: 2px }
+#theme-gallery [data-mode] { font-size: 14px; padding: 0 14px; font-weight: 600; border-radius: 9px }
 #theme-gallery [data-mode][aria-pressed=true] { color: var(--sheet); background: var(--text) }
-#theme-gallery .dismiss { width: 36px; height: 36px; font: 26px/1 var(--font) }
-#theme-gallery .covers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 20px }
+#theme-gallery .dismiss { border-radius: 50%; background: color-mix(in srgb, var(--text) 6%, transparent); font: 26px/1 var(--font) }
+#theme-gallery .covers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+  gap: 12px;
+  padding: 20px;
+}
 #theme-gallery .covers button {
   position: relative;
-  height: clamp(100px, 15vh, 138px);
+  height: clamp(104px, 15dvh, 138px);
   text-align: left;
   border-radius: 7px;
   color: var(--type);
@@ -477,41 +488,58 @@ html:has(#theme-gallery[open]) { overflow: hidden }
   inset: 0;
   overflow: hidden;
   border-radius: var(--cover);
+  container-type: size;
   background: var(--sky);
   border: 1px solid rgb(128 128 128 / 30%);
 }
 #theme-gallery .covers :is([data-theme="park"], [data-theme="candy"]) .name { top: 16px; left: 17px }
-#theme-gallery .covers i { width: min(64%, 153px); bottom: 0; right: 0 }
+#theme-gallery .covers i { width: min(59%, 116cqh, 153px); bottom: 0; right: 0 }
 #theme-gallery .covers .name {
   position: absolute;
   top: 12px;
   left: 14px;
-  font-size: clamp(16px, 2vw, 23px);
-  max-width: 54%;
+  font-size: clamp(14px, 9cqw, 22px);
+  max-width: 40%;
   letter-spacing: -.035em;
   text-wrap: balance;
 }
-#theme-gallery [data-theme][aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px }
+#theme-gallery .covers [data-theme="neon"] .name { max-width: none; font-size: clamp(13px, 8cqw, 20px) }
+#theme-gallery :where([data-theme])[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px }
 #theme-gallery [data-theme][aria-pressed=true]::after {
-  content: '✓'; background: var(--text); color: var(--sheet);
-  display: inline-grid; place-content: center; width: 22px; height: 22px; border-radius: 50%;
+  content: '✓' / '';
+  background: var(--accent);
+  color: var(--sheet);
+  display: inline-grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--sheet);
+  font: 700 14px/1 system-ui;
 }
-#theme-gallery .covers [aria-pressed=true]::after { position: absolute; left: 10px; bottom: 9px }
-#theme-gallery button:focus-visible { outline: 3px solid light-dark(#0550d2,#8eb5ff); outline-offset: 2px }
-#theme-gallery button:hover { text-decoration: underline }
-#theme-gallery .covers button:hover { outline: 2px solid var(--text); outline-offset: 2px }
-#theme-gallery .covers button:focus-visible { outline: 3px solid light-dark(#0550d2, #8eb5ff) }
-#theme-gallery footer { border-top: 1px solid var(--line); justify-content: space-between; font-size: 13px }
-#theme-gallery footer button { font-weight: 600; padding: 6px; display: flex; gap: 6px; align-items: center; border-radius: 4px }
+#theme-gallery .covers [aria-pressed=true]::after { position: absolute; left: 9px; bottom: 8px }
+#theme-gallery button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px }
+@media (hover: hover) {
+  #theme-gallery button:not([aria-pressed=true]):hover { background: color-mix(in srgb, var(--text) 10%, transparent) }
+  #theme-gallery .covers button:not([aria-pressed=true]):hover { background: none; outline: 2px solid var(--text); outline-offset: 2px }
+}
+#theme-gallery footer { border-top: 1px solid var(--line); justify-content: space-between; font-size: 14px }
+#theme-gallery footer strong { display: block; font-weight: 600 }
+#theme-gallery footer span { font-size: 13px; opacity: .8 }
+#theme-gallery footer button { font-weight: 600; padding: 0 12px; display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px }
+@media (max-width: 670px), (max-height: 500px) {
+  #theme-gallery :is(header, footer) { padding: 6px 10px; gap: 6px }
+  #theme-gallery h2 { font-size: 21px }
+  #theme-gallery [data-mode] { padding: 0 7px }
+  #theme-gallery footer { font-size: 13px }
+  #theme-gallery footer span { font-size: 12px }
+  #theme-gallery .covers { padding: 12px; gap: 10px }
+  #theme-gallery .covers button { height: clamp(88px, 11.6dvh, 122px) }
+  #theme-gallery .covers [data-theme="candy"] .name { top: 11px; left: 13px }
+}
 @media (max-width: 670px) {
-  #theme-gallery :is(header, footer) { padding: 10px 12px; gap: 6px }
-  #theme-gallery h2 { font-size: 22px }
-  #theme-gallery [data-mode] { padding: 7px }
-  #theme-gallery footer { font-size: 12px }
-  #theme-gallery .covers { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; gap: 10px }
-  #theme-gallery .covers button { height: clamp(88px, 11.7dvh, 122px) }
-  #theme-gallery .covers i { width: min(64%, 110px) }
+  #theme-gallery .covers { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #theme-gallery .covers i { width: min(58%, 112cqh, 110px) }
   #theme-gallery .covers [data-theme="candy"] .print { border-top-left-radius: 28px }
-  #theme-gallery .covers [data-theme="candy"] .name { top: 11px; left: 13px; max-width: 42% }
-  #theme-gallery .covers .name { font-size: clamp(14px, 4vw, 16px); left: 12px; top: 11px }
+  #theme-gallery .covers .name { font-size: clamp(14px, 9cqw, 17px); left: 12px; top: 11px }
 }

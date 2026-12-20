@@ -14,23 +14,51 @@ gallery.innerHTML = `
   <header>
     <h2 id="theme-heading">Themes</h2>
     <div role="group" aria-label="Appearance">
-      <button data-mode="">Auto</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
+      <button data-mode="" title="Follow device appearance">Auto</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div>
     <button class="dismiss" aria-label="Close themes">×</button>
   </header>
   <div class="covers">${collection.map(([id, title]) =>
     `<button data-theme="${id}"><span class="print"><i></i><span class="name">${title}</span></span></button>`
   ).join('')}</div>
-  <footer><button data-theme="">Truflake Classic</button><span>Saved on this device</span></footer>
+  <footer>
+    <div><strong></strong><span>Saved on this device</span></div>
+    <button data-theme="">Truflake Classic</button>
+  </footer>
 `
 
+const covers = gallery.querySelector<HTMLElement>('.covers')!
+const cards = Array.from(covers.querySelectorAll('button'))
+
 function selection() {
+  gallery.querySelector('footer strong')!.textContent = collection.find(([id]) => id === root.dataset.theme)?.[1] ?? ''
   for (let button of gallery.querySelectorAll('button')) {
     let { theme, mode } = button.dataset
     if (theme !== undefined) button.setAttribute('aria-pressed', String(theme === (root.dataset.theme || '')))
     if (mode !== undefined) button.setAttribute('aria-pressed', String(mode === root.style.colorScheme))
   }
 }
+
+gallery.addEventListener('keydown', event => {
+  // Let the dialog handle Escape without stopping the map flyover behind it.
+  if (event.key === 'Escape') return event.stopPropagation()
+  if (event.altKey || event.metaKey || event.ctrlKey) return
+  let index = cards.indexOf(event.target as HTMLButtonElement)
+  if (index < 0) return
+  // Read the current column count so navigation follows the responsive grid.
+  let columns = getComputedStyle(covers).gridTemplateColumns.split(' ').length
+  switch (event.key) {
+    case 'ArrowRight': index++; break
+    case 'ArrowLeft': index--; break
+    case 'ArrowDown': index += columns; break
+    case 'ArrowUp': index -= columns; break
+    case 'Home': index = 0; break
+    case 'End': index = cards.length - 1; break
+    default: return
+  }
+  event.preventDefault()
+  cards[index]?.focus()
+})
 
 gallery.addEventListener('click', event => {
   let button = (event.target as Element).closest('button')
@@ -60,4 +88,7 @@ export function openThemes() {
   if (!gallery.isConnected) document.body.append(gallery)
   selection()
   gallery.showModal()
+  let active = covers.querySelector<HTMLButtonElement>('[aria-pressed=true]')
+  if (active) active.focus()
+  else covers.scrollTop = 0
 }

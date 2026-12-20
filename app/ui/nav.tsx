@@ -116,15 +116,26 @@ const barStyle = css({
     background: 'var(--route-soft)',
   },
   '& .alerts:hover, & .alerts[aria-current]': { background: 'var(--route)', color: 'var(--route-ink)' },
-  '@media (max-width: 1320px)': {
+  '& #pick-theme': {
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+    cursor: 'pointer', background: 'transparent', border: 0, borderRadius: 'var(--radius-s)',
+    height: '40px', paddingInline: '4px', color: 'var(--ink)', fontWeight: 600,
+  },
+  '& #pick-theme:hover': { background: 'var(--route-soft)' },
+  '& #pick-theme[aria-busy]': { opacity: 0.55, cursor: 'progress' },
+  '@media (max-width: 1390px)': {
     '& .datum': { display: 'none' },
   },
-  '@media (max-width: 1100px)': {
+  '@media (max-width: 1170px)': {
     gap: '12px',
     '& .brand .sub': { display: 'none' },
   },
   '& .mobile-nav': { display: 'none' },
-  '@media (max-width: 940px)': {
+  '@media (max-width: 1040px)': {
+    '& #pick-theme span': { display: 'none' },
+    '& #pick-theme': { flex: '0 0 36px', padding: 0 },
+  },
+  '@media (max-width: 980px)': {
     minHeight: '54px',
     gap: '10px',
     '& > ul, & .brand .sub': { display: 'none' },
@@ -147,7 +158,7 @@ const barStyle = css({
     '& .mobile-nav a[aria-current]': { boxShadow: 'inset 3px 0 var(--route)', background: 'var(--route-soft)' },
     position: 'relative',
   },
-  '@media (max-width: 350px)': {
+  '@media (max-width: 380px)': {
     '& .brand .mark': { display: 'none' },
     '& .meta': { fontSize: '10px' },
   },
@@ -157,6 +168,11 @@ const barStyle = css({
     '& .brand .wordmark': { fontSize: '20px' },
     '& .alerts': { padding: '7px', fontSize: '13px' },
     '& .alerts svg': { display: 'none' },
+  },
+  '@media (max-width: 365px)': {
+    '& .brand .mark': { display: 'inline-flex' },
+    '& .brand .wordmark': { display: 'none' },
+    '& .brand': { minWidth: '32px', minHeight: '40px' },
   },
 })
 
@@ -181,7 +197,7 @@ function Links(handle: Handle<{ current?: NavKey }>) {
 export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
   return () => (
     <nav class="page-nav" aria-label="Site" mix={barStyle}>
-      <a class="brand" href={routes.home.href()}>
+      <a class="brand" aria-label="Truflake" href={routes.home.href()}>
         <span class="mark" aria-hidden="true">
           <Snowflake size={20} />
         </span>
@@ -200,6 +216,14 @@ export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
         <Snowflake size={15} /> Pow alerts
       </a>
       {handle.props.meta ? <div class="meta">{handle.props.meta}</div> : null}
+      <button type="button" id="pick-theme" aria-label="Themes" aria-haspopup="dialog" title="Themes">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M5 20h15a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2h-4M8 19l11-11a2 2 0 0 0 0-3l-2-2a2 2 0 0 0-3 0l-5 5"/>
+          <path d="M2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v12.5a3.5 3.5 0 0 1-7 0Z" fill="var(--route)" stroke="var(--route)"/>
+          <circle cx="5.5" cy="16" r="1.3" fill="var(--route-ink)" stroke="none"/>
+        </svg>
+        <span>Themes</span>
+      </button>
       <details class="mobile-nav">
         <summary aria-label="Site menu">
           <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">

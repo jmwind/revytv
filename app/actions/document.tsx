@@ -8,6 +8,7 @@ export interface Shell {
   scriptEntry?: ScriptEntry
   stylesheetHref: string
   inlineCSS?: string
+  themes?: { styles: string; picker: string }
 }
 
 // Inline the small production stylesheet so the snow report can paint in
@@ -20,16 +21,60 @@ async function readStyles(href: string) {
 }
 
 export async function loadShell(options: { staticPage?: boolean } = {}): Promise<Shell> {
-  let [scriptEntry, stylesheetHref] = await Promise.all([
+  let [scriptEntry, stylesheetHref, styles, picker] = await Promise.all([
     options.staticPage ? undefined : getScriptEntry(), getStylesheetHref(),
+    assets.getHref('app/actions/public/themes.css'), assets.getHref('app/actions/public/themes.ts'),
   ])
-  if (process.env.NODE_ENV !== 'production') return { scriptEntry, stylesheetHref }
+  let shell = { scriptEntry, stylesheetHref, themes: { styles, picker } }
+  if (process.env.NODE_ENV !== 'production') return shell
   productionStyles ??= readStyles(stylesheetHref).catch((error) => {
     productionStyles = undefined
     throw error
   })
-  return { scriptEntry, stylesheetHref, inlineCSS: await productionStyles }
+  return { ...shell, inlineCSS: await productionStyles }
 }
+
+// Shared HTML stays cacheable. Restore before paint, including on pages with
+// no Remix runtime. Only returning theme users or picker clicks load the CSS.
+const themeBoot = `(()=>{
+  const {styles,picker}=document.currentScript.dataset,root=document.documentElement
+  let sheet
+  function load(){
+    return sheet??=new Promise((resolve,reject)=>{
+      let l=document.createElement('link')
+      l.rel='stylesheet'
+      l.href=styles
+      l.fetchPriority='high'
+      l.setAttribute('blocking','render')
+      l.onload=resolve
+      l.onerror=()=>{sheet=null;l.remove();reject()}
+      document.head.append(l)
+    })
+  }
+  try{
+    let t=localStorage.getItem('truflake.theme'),m=localStorage.getItem('truflake.mode')
+    if(m==='dark'||m==='light')root.style.colorScheme=m
+    if(t){
+      root.dataset.theme=t
+      load().then(()=>{
+        if(!getComputedStyle(root).getPropertyValue('--row'))delete root.dataset.theme
+      }).catch(()=>delete root.dataset.theme)
+    }
+  }catch{}
+  document.addEventListener('click',async e=>{
+    let b=e.target.closest('#pick-theme')
+    if(!b||b.hasAttribute('aria-busy'))return
+    b.setAttribute('aria-busy','true')
+    try{
+      let [gallery]=await Promise.all([import(picker),load()])
+      b.focus({preventScroll:true})
+      gallery.openThemes()
+    }catch{
+      b.title='Could not load themes. Try again.'
+      b.focus()
+    }finally{b.removeAttribute('aria-busy')}
+  })
+})()`
 
 export const SITE_URL = 'https://truflake.com'
 
@@ -64,6 +109,9 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta name="color-scheme" content="light dark" />
           <meta name="theme-color" content="#f2eee6" media="(prefers-color-scheme: light)" />
           <meta name="theme-color" content="#0d0e11" media="(prefers-color-scheme: dark)" />
+          {shell.themes && bodyClass !== 'tv' ? (
+            <script data-styles={shell.themes.styles} data-picker={shell.themes.picker}>{themeBoot}</script>
+          ) : null}
           {description ? <meta name="description" content={description} /> : null}
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <link rel="canonical" href={url} />

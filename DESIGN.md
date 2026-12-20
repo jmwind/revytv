@@ -5,6 +5,18 @@ Uptracks, Summits & Icefields): matte paper, black type, one route ink, compact 
 elevation profiles. Operate surfaces (dashboard, seasons, calendar) keep standard web
 controls; the world contributes type, palette, density, and one signature move.
 
+## Theme gallery
+
+Classic is the default. The twelve optional designs in
+`app/actions/public/themes.css` share an original SVG sheet, `almanac.svg`.
+Each 200 × 160 row serves both the gallery thumbnail and the overnight snow
+illustration. The sheet and the styles load on demand. The picker in
+`themes.ts` uses the same theme IDs as the stylesheet.
+
+Keep the foreground and sky of each illustration paired. Use `light-dark()`
+for reading surfaces. Preserve the order of measurements, signed trends,
+and Avalanche Canada's danger colours across all designs.
+
 ## Tokens
 
 Defined in `app/actions/public/app.css`; every colour is `light-dark()` so both schemes come

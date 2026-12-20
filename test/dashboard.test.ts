@@ -29,6 +29,21 @@ describe('Dashboard loading', () => {
     assert.ok(!html.includes('fonts.googleapis.com'))
   })
 
+  it('offers themes on static pages and leaves the picker and posters off the initial request path', async () => {
+    let shell = await loadShell({ staticPage: true })
+    let html = await renderToString(jsx(AboutPage, { shell }))
+    assert.ok(shell.themes)
+    assert.ok(html.includes('aria-label="Themes"'))
+    assert.ok(html.includes('data-styles="' + shell.themes.styles + '"'))
+    assert.ok(html.includes('data-picker="' + shell.themes.picker + '"'))
+    assert.ok(html.slice(0, html.indexOf('</head>')).includes('truflake.theme'))
+    assert.ok(!html.includes('href="' + shell.themes.styles + '"'))
+    assert.ok(!html.includes('src="' + shell.themes.picker + '"'))
+    assert.ok(!html.includes('almanac.svg'))
+    let tv = await renderToString(jsx(Document, { shell, bodyClass: 'tv', title: 'TV' }))
+    assert.ok(!tv.includes('truflake.theme'))
+  })
+
   it('loads one low-priority analytics script only on Vercel production pages', async () => {
     let original = process.env.VERCEL_ENV
     let tracker = '/_vercel/insights/script.js'

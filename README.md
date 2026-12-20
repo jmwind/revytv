@@ -23,6 +23,14 @@ Free, no accounts.
 - `/about` — the origin story
 - JSON: `/api/snow-report`, `/api/historical`, `/api/historical?raw`, `/api/calendar-data?year=`, `/api/summer-forecast`
 
+## Themes
+
+Open **Themes** (the swatch icon on phones) to choose an illustrated theme
+or return to **Truflake Classic**. **Auto** follows the device. **Day** and
+**Night** override it independently of the design. Choices stay in this
+browser, under `truflake.theme` and `truflake.mode`. The full-screen TV
+display keeps its video layout.
+
 ## Webcam time-lapse
 
 Choose **24h time-lapse** under [Live mountain optics](https://truflake.com/#webcams)

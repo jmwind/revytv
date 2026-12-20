@@ -243,7 +243,11 @@ export const WeatherScene = clientEntry(import.meta.url, function WeatherScene(h
     resizeObserver.observe(canvas)
 
     let scheme = window.matchMedia('(prefers-color-scheme: dark)')
-    let onScheme = () => readColors()
+    let onScheme = () => {
+      readColors()
+      if (reduced) drawStill()
+    }
+    window.addEventListener('truflake-theme', onScheme, { signal: handle.signal })
     scheme.addEventListener('change', onScheme)
 
     let inView = false

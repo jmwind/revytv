@@ -683,7 +683,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let { projectStop, mountainTour, tourProgress, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl) return
       let { grid } = data
-      let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+      let scheme = window.matchMedia('(prefers-color-scheme: dark)')
+      function darkMode() {
+        let choice = document.documentElement.style.colorScheme
+        return choice ? choice === 'dark' : scheme.matches
+      }
+      let isDark = darkMode()
 
       let renderer: THREE.WebGLRenderer
       try {
@@ -1377,24 +1382,29 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let resizeObserver = new ResizeObserver(resize)
       resizeObserver.observe(stageEl)
 
+      // The picker is in the header. Defer repainting an offscreen trail
+      // texture until the map is visible again, even after several previews.
+      let colorsChanged = false
+      function onScheme() {
+        isDark = darkMode()
+        colorsChanged = !inViewport && !isFullscreen
+        if (!colorsChanged) refreshLayer(usesRunReport(layers.runs))
+      }
       let intersection = new IntersectionObserver((entries) => {
         let entry = entries[entries.length - 1]!
         inViewport = entry.isIntersecting
         inFocus = entry.intersectionRatio >= 0.5
         lastMotionFrame = 0
         if (inViewport || isFullscreen) {
+          if (colorsChanged) onScheme()
           needsRender = true
           scheduleFrame()
         }
       }, { threshold: [0, 0.5] })
       intersection.observe(stageEl)
 
-      let scheme = window.matchMedia('(prefers-color-scheme: dark)')
-      let onScheme = () => {
-        isDark = scheme.matches
-        refreshLayer(usesRunReport(layers.runs))
-      }
       scheme.addEventListener('change', onScheme)
+      window.addEventListener('truflake-theme', onScheme, { signal: handle.signal })
 
       resize()
 

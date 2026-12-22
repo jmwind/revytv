@@ -84,6 +84,19 @@ describe('TV codes', () => {
     assert.ok(missing.headers.get('cache-control')?.includes('no-store'))
   })
 
+  it('accepts every request type through the deployed entry point', async () => {
+    // Vercel answers 405 for any method this file does not export.
+    let path = '../api/index.js'
+    let entry = await import(path) as Record<string, ((request: Request) => Promise<Response>) | undefined>
+    for (let [method, code, status] of [['GET', '/12345', 404], ['POST', '', 400], ['PUT', '/nope', 404]] as const) {
+      let response = await entry[method]?.(new Request('http://localhost/api/tv' + code, {
+        method, body: method === 'GET' ? undefined : '{"key":"x"}',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
+      }))
+      assert.equal(response?.status, status, method)
+    }
+  })
+
   it('remembers codes in the browser that made them, and copies a layout made elsewhere', async () => {
     let globals = { localStorage: globalThis.localStorage, fetch: globalThis.fetch }
     let saved = new Map<string, string>()

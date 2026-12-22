@@ -79,13 +79,21 @@ gallery.addEventListener('click', event => {
   } catch {
     gallery.querySelector('footer span')!.textContent = 'For this page only'
   }
-  selection()
   window.dispatchEvent(new Event('truflake-theme'))
   if (theme !== undefined) gallery.close()
 })
 
+// Another tab or a page restored from the back/forward cache can change the selection.
+window.addEventListener('truflake-theme', () => {
+  if (gallery.open) selection()
+})
+
 export function openThemes() {
-  if (!gallery.isConnected) document.body.append(gallery)
+  if (!gallery.isConnected) {
+    // Back can detach an open dialog. Its open flag survives, but its modal state does not.
+    gallery.close()
+    document.body.append(gallery)
+  }
   selection()
   gallery.showModal()
   let active = covers.querySelector<HTMLButtonElement>('[aria-pressed=true]')

@@ -155,7 +155,7 @@ export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: H
             {family.length ? <section><h2>Family videos</h2>{picks(family)}</section> : null}
             {available.length ? <section><h2>Ski films</h2>{picks(available)}</section> : null}
             <details><summary>Summer rides</summary>{picks(BIKE_FILMS)}</details>
-            <p class="venue">Setting up a public screen? Use <a href={tvHref + (tvHref.includes('?') ? '&' : '?') + 'conditions'}>conditions only</a> for webcams and weather without YouTube.</p>
+            <p class="venue">Setting up a public screen? Use <a data-rmx-document="" href={tvHref + (tvHref.includes('?') ? '&' : '?') + 'conditions'}>conditions only</a> for webcams and weather without YouTube.</p>
           </aside>
           <section class="queue">
             <h2>Play order · {queue.length}</h2>
@@ -181,7 +181,7 @@ export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: H
         </div>
         <footer>
           {error ? <span role="alert">{error}</span> : null}
-          <a href={tvHref}>Cancel</a>
+          <a data-rmx-document="" href={tvHref}>Cancel</a>
           <button class="save" disabled={!queue.length} mix={on('click', save)}>Save playlist</button>
         </footer>
       </main>

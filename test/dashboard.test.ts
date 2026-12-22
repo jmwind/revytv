@@ -14,6 +14,8 @@ describe('Dashboard loading', () => {
     let html = await renderToString(jsx(Nav, { current: 'home' }))
     assert.equal(routes.tv.href(), '/tv')
     assert.equal(html.match(/href="\/tv"/g)?.length, 2)
+    // The TV player has no theme bootstrap and must use its own document.
+    assert.equal(html.match(/<a [^>]*href="\/tv"[^>]*data-rmx-document/g)?.length, 2)
     assert.ok(html.includes('aria-label="Site menu"'))
     assert.ok(!html.includes('TV mode'))
     assert.ok(html.includes('href="/audit"'))
@@ -42,6 +44,22 @@ describe('Dashboard loading', () => {
     assert.ok(!html.includes('almanac.svg'))
     let tv = await renderToString(jsx(Document, { shell, bodyClass: 'tv', title: 'TV' }))
     assert.ok(!tv.includes('truflake.theme'))
+  })
+
+  it('preserves the same lazy theme link and appearance when Remix swaps page shells', async () => {
+    for (let staticPage of [false, true]) {
+      let shell = await loadShell({ staticPage })
+      let html = await renderToString(jsx(Document, { shell, title: 'Truflake', children: 'Snow report' }))
+      assert.match(html, /<html [^>]*data-rmx-preserve-attrs="data-theme style"/)
+      let links = html.match(/<link [^>]*id="theme-css"[^>]*>/g)
+      assert.equal(links?.length, 1)
+      let link = links?.[0]
+      assert.ok(link)
+      assert.ok(link.includes('data-rmx-key="theme-css"'))
+      assert.ok(link.includes('data-rmx-preserve-dom'))
+      assert.ok(!link.includes('href='))
+      assert.ok(html.indexOf(link) < html.indexOf('data-picker='))
+    }
   })
 
   it('loads one low-priority analytics script only on Vercel production pages', async () => {

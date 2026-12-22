@@ -314,7 +314,7 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
             Edit TV layout
           </button>
           <a href={switchHref} role="menuitem">{conditions ? 'Play YouTube videos' : 'Conditions only · no YouTube'}</a>
-          {!conditions ? <a href={editHref} role="menuitem">Edit playlist</a> : null}
+          {!conditions ? <a data-rmx-document="" href={editHref} role="menuitem">Edit playlist</a> : null}
           {!conditions ? <div class="group">Play video</div> : null}
           {!conditions && playlist.map((video, i) => (
             <button key={video.id} type="button" role="menuitem" aria-current={i === current ? 'true' : undefined} mix={on('click', () => {
@@ -334,7 +334,7 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
               Show ticker
             </button>
           ) : null}
-          <a href="/" role="menuitem">
+          <a data-rmx-document="" href="/" role="menuitem">
             <span class="n">↩</span>
             Back to the dashboard
           </a>

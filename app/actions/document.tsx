@@ -38,35 +38,45 @@ export async function loadShell(options: { staticPage?: boolean } = {}): Promise
 // no Remix runtime. Only returning theme users or picker clicks load the CSS.
 const themeBoot = `(()=>{
   const {styles,picker}=document.currentScript.dataset,root=document.documentElement
-  let sheet
+  const link=document.getElementById('theme-css')
+  let sheet,retry
   function load(){
     return sheet??=new Promise((resolve,reject)=>{
-      let l=document.createElement('link')
-      l.rel='stylesheet'
-      l.href=styles
-      l.fetchPriority='high'
-      l.setAttribute('blocking','render')
-      l.onload=resolve
-      l.onerror=()=>{sheet=null;l.remove();reject()}
-      document.head.append(l)
+      link.onload=resolve
+      link.onerror=()=>{sheet=null;retry=true;link.removeAttribute('href');reject()}
+      link.setAttribute('blocking','render')
+      link.rel='stylesheet'
+      link.href=styles
     })
   }
-  try{
-    let t=localStorage.getItem('truflake.theme'),m=localStorage.getItem('truflake.mode')
-    if(m==='dark'||m==='light')root.style.colorScheme=m
+  async function restore(){
+    let t,m
+    try{
+      t=localStorage.getItem('truflake.theme')
+      m=localStorage.getItem('truflake.mode')
+    }catch{return}
+    root.style.colorScheme=m==='dark'||m==='light'?m:''
     if(t){
       root.dataset.theme=t
-      load().then(()=>{
-        if(!getComputedStyle(root).getPropertyValue('--row'))delete root.dataset.theme
-      }).catch(()=>delete root.dataset.theme)
-    }
-  }catch{}
+      try{await load()}catch{}
+      if(root.dataset.theme===t&&!getComputedStyle(root).getPropertyValue('--row'))delete root.dataset.theme
+    }else delete root.dataset.theme
+    window.dispatchEvent(new Event('truflake-theme'))
+  }
+  restore()
+  window.addEventListener('pageshow',e=>{if(e.persisted)restore()})
+  window.addEventListener('storage',e=>{
+    if(!e.key||e.key==='truflake.theme'||e.key==='truflake.mode')restore()
+  })
   document.addEventListener('click',async e=>{
     let b=e.target.closest('#pick-theme')
     if(!b||b.hasAttribute('aria-busy'))return
     b.setAttribute('aria-busy','true')
     try{
       let [gallery]=await Promise.all([import(picker),load()])
+      if(retry){retry=false;await restore()}
+      if(!b.isConnected)return
+      b.title='Themes'
       b.focus({preventScroll:true})
       gallery.openThemes()
     }catch{
@@ -99,18 +109,24 @@ export function Document(handle: Handle<DocumentProps>) {
   return () => {
     let { shell, title, description, path = '/', bodyClass, head, children } = handle.props
     let { scriptEntry, inlineCSS, stylesheetHref } = shell
+    let themes = bodyClass === 'tv' ? undefined : shell.themes
     let url = `${SITE_URL}${path}`
 
     return (
-      <html lang="en">
+      <html lang="en" data-rmx-preserve-attrs={themes ? 'data-theme style' : undefined}>
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <meta name="color-scheme" content="light dark" />
           <meta name="theme-color" content="#f2eee6" media="(prefers-color-scheme: light)" />
           <meta name="theme-color" content="#0d0e11" media="(prefers-color-scheme: dark)" />
-          {shell.themes && bodyClass !== 'tv' ? (
-            <script data-styles={shell.themes.styles} data-picker={shell.themes.picker}>{themeBoot}</script>
+          {/* Remix reconciles the head on navigation. Keep the lazy link and its load
+              promise together across routes, including when Classic is active. */}
+          {themes ? (
+            <>
+              <link id="theme-css" data-rmx-key="theme-css" data-rmx-preserve-dom="" fetchpriority="high" />
+              <script data-styles={themes.styles} data-picker={themes.picker}>{themeBoot}</script>
+            </>
           ) : null}
           {description ? <meta name="description" content={description} /> : null}
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

@@ -176,7 +176,8 @@ function Links(handle: Handle<{ current?: NavKey }>) {
           <a
             href={item.href}
             aria-current={item.key === handle.props.current ? 'page' : undefined}
-            data-rmx-prefetch="intent"
+            data-rmx-document={item.key === 'tv' ? '' : undefined}
+            data-rmx-prefetch={item.key === 'tv' ? undefined : 'intent'}
           >
             {item.label}
           </a>
@@ -215,7 +216,8 @@ export function Nav(handle: Handle<{ current?: NavKey; meta?: RemixNode }>) {
         </svg>
         <span>Themes</span>
       </button>
-      <details class="mobile-nav">
+      {/* Remix preserves open details. Start each destination with the menu closed. */}
+      <details class="mobile-nav" data-rmx-key={`menu-${handle.props.current ?? 'other'}`}>
         <summary aria-label="Site menu">
           <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M2 5h20M2 12h20M2 19h20" stroke="currentColor" stroke-width="2" />

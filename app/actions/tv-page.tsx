@@ -124,8 +124,8 @@ export function TvPage(handle: Handle<TvPageProps>) {
             <Snowflake size={40} />
             <h1>TV wants a big screen</h1>
             <p>Open TV on a large screen for Revelstoke webcams and the forecast. Playlists stay in the browser where you save them.</p>
-            <a href={query + 'edit'}>Edit playlist</a>
-            <a class="back" href={routes.home.href()}>Open the dashboard</a>
+            <a data-rmx-document="" href={query + 'edit'}>Edit playlist</a>
+            <a data-rmx-document="" class="back" href={routes.home.href()}>Open the dashboard</a>
           </div>
         </main>
       </Document>

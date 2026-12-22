@@ -67,7 +67,7 @@ const style = css({
     background: 'var(--panel-2)',
   },
   '& .preview': {
-    position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview-lite.webp) center / cover',
+    position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview-lite.webp?v=2) center / cover',
     display: 'grid', placeItems: 'center',
   },
   '& .preview button': {
@@ -677,7 +677,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
     function init([
       data, THREE, mountain, { createLifts }, tourModule, { createSkiers }, { ZONE_COORDS },
-      { buildTrailMapTexture, fillRunPicker, nearestRun, runView },
+      { buildTrailMapTexture, fillRunPicker, groomingTexture, nearestRun, runView },
     ]: Awaited<ReturnType<typeof prepare>>) {
       let { createMountain, MIN_ZOOM_DIST, mountainLens, overview, panView, wheelZoom, zoomView } = mountain
       let { projectStop, mountainTour, tourProgress, tourStops } = tourModule
@@ -692,12 +692,14 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let renderer: THREE.WebGLRenderer
       try {
-        renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true, powerPreference: lite ? 'low-power' : 'high-performance' })
+        renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: false, powerPreference: lite ? 'low-power' : 'high-performance' })
       } catch {
         failed()
         return
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.25 : 2))
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2))
+      // Shadow targets read alpha as coverage, so clear them to nothing.
+      renderer.setClearAlpha(0)
 
       let scene = new THREE.Scene()
       let camera = new THREE.PerspectiveCamera(34, 2, 0.03, 60)
@@ -711,9 +713,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       // Reuse the lift lighting and shadow pass.
       lifts.group.add(skiers.mesh)
       lifts.castShadows(renderer)
-      let terrain = createMountain(data, trailTex, lifts)
+      let groomTex = groomingTexture(grooming, lite ? 1024 : 2048)
+      let terrain = createMountain(data, trailTex, groomTex, lifts)
       let terrainMesh = terrain.mountain
-      scene.add(terrain.sky, terrainMesh, terrain.region, lifts.group)
+      scene.add(terrain.sky, terrainMesh, terrain.region, terrain.fog, lifts.group)
+      if (terrain.forest) scene.add(terrain.forest.group)
 
       let zoneWorldPoints = new Map<string, THREE.Vector3>()
       for (let [name, coord] of Object.entries(ZONE_COORDS)) {
@@ -1044,7 +1048,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let pos = camera.position
         pos.y = Math.max(pos.y, grid.height(pos.x, pos.z) + Math.min(0.28, cur.dist * 0.17))
         terrain.uniforms.uFocus.value = cur.dist
-        terrain.grove.visible = cur.dist < 2.1
+        if (terrain.forest) {
+          // Slope bands describe the ground, so show it.
+          terrain.forest.group.visible = !layers.slope
+          terrain.forest.update(camera.position)
+        }
         if (compassEl) compassEl.style.transform = 'rotate(' + cur.az + 'rad)'
         camera.lookAt(target)
         camera.updateMatrixWorld()
@@ -1156,6 +1164,25 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         handle.update()
       }
 
+      // Soften phones slightly, then thin the forest, on a graphics card that
+      // cannot keep up while the view moves. Judge a run of consecutive frames so one hiccup changes nothing.
+      let figureZoom = 1
+      let pace = 0, paceStart = 0, treeQuality = 1
+      function keepPace(now: number) {
+        if (!pace++) paceStart = now
+        if (pace <= 24) return
+        let average = (now - paceStart) / 24
+        pace = 0
+        if (average < 26 || average > 200) return
+        if (lite && renderer.getPixelRatio() > 1.25) {
+          renderer.setPixelRatio(1.25)
+          return
+        }
+        if (treeQuality < 0.3) return
+        treeQuality *= 0.7
+        terrain.forest?.setQuality(treeQuality)
+      }
+
       function renderFrame(now: number) {
         animFrame = 0
         if (game || (!inViewport && !isFullscreen)) return
@@ -1202,11 +1229,21 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         // Limit idle animation updates to 12 fps on phones and 20 on desktop. Only recompute the camera and
         // DOM labels when the view itself changes, including during a tour.
         if (advance) {
-          lifts.update(motionTime)
-          skiers.update(motionTime)
+          lifts.update(motionTime, figureZoom)
+          skiers.update(motionTime, figureZoom)
           lifts.castShadows(renderer)
         }
-        if (needsRender) updateCamera()
+        if (needsRender) {
+          updateCamera()
+          let zoom = THREE.MathUtils.clamp(cur.dist / 4.2, 0.34, 1)
+          if (Math.abs(zoom - figureZoom) > 0.01) {
+            figureZoom = zoom
+            lifts.update(motionTime, figureZoom)
+            skiers.update(motionTime, figureZoom)
+            lifts.castShadows(renderer)
+          }
+          keepPace(now)
+        } else pace = 0
         if (needsRender || advance) {
           renderer.render(scene, camera)
           // Leave the winter preview in place until the first on-screen draw.
@@ -1426,6 +1463,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         scheme.removeEventListener('change', onScheme)
         terrain.dispose()
         trailTex.dispose()
+        groomTex.dispose()
         slopeTex?.dispose()
         skiers.dispose()
         lifts.dispose()
@@ -1717,7 +1755,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           ) : null}
           {showZones ? <span>Zones · {summary}</span> : null}
           <a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener" title="Contains modified Copernicus Sentinel data 2025">Copernicus Sentinel-2</a>
-          <a href="https://open.canada.ca/data/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b" target="_blank" rel="noopener">NRCan lidar</a>
+          <a href="https://open.canada.ca/data/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b" target="_blank" rel="noopener" title="Terrain and tree positions. Contains information licensed under the Open Government Licence – Canada">NRCan lidar terrain & trees</a>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
           <a class="more" href={usesRunReport(layer) ? grooming?.source : reportUrl} target="_blank" rel="noopener">
             Resort report <ChevronRight />

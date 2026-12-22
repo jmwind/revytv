@@ -48,7 +48,6 @@ async function slopeBands() {
 }
 Promise.all([
   slopeBands(),
-  tile('mackenzie', 768, 50, 'mackenzie-lite'),
-  tile('selkirks', 384, 40, 'selkirks-lite'),
-  tile('mackenzie', 208, 36, 'preview-lite'),
+  tile('mackenzie', 768, 25, 'mackenzie-lite'),
+  tile('selkirks', 384, 24, 'selkirks-lite'),
 ]).catch(error => { console.error(error); process.exitCode = 1 })

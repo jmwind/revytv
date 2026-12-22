@@ -12,6 +12,8 @@ export const WIDTH = 7.998
 export const DEPTH = 7.787
 export const RELIEF = 1.12
 export const EXTENT = 5
+// Towards the sun: east, up, south. The bake in scripts/terrain uses the same.
+export const SUN = [-0.701, 0.4406, 0.5608] as const
 
 function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t
@@ -111,7 +113,8 @@ async function loadHeights(signal: AbortSignal, lite: boolean) {
 }
 
 async function photo(name: string, signal: AbortSignal) {
-  let src = '/terrain/' + name + '.webp'
+  // Browsers keep these for a week. Raise the version whenever the images change.
+  let src = '/terrain/' + name + '.webp?v=2'
   // Decode the large satellite tiles before the first WebGL upload. Some
   // browsers otherwise block the main thread decoding an <img> a second time.
   if (typeof createImageBitmap === 'function') {
@@ -125,11 +128,24 @@ async function photo(name: string, signal: AbortSignal) {
   return image
 }
 
+// The map still works as bare snow if the forest fails to arrive.
+async function loadForest(signal: AbortSignal, lite: boolean) {
+  try {
+    let response = await fetch(lite ? '/terrain/forest-lite.bin' : '/terrain/forest.bin', { signal })
+    if (!response.ok || !response.body) return null
+    let stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+    return new Uint8Array(await new Response(stream).arrayBuffer())
+  } catch {
+    return null
+  }
+}
+
 export async function loadMountain(signal: AbortSignal, lite: boolean) {
-  let [grid, local, valley] = await Promise.all([
+  let [grid, local, valley, forest] = await Promise.all([
     loadHeights(signal, lite),
     photo(lite ? 'mackenzie-lite' : 'mackenzie', signal),
     photo(lite ? 'selkirks-lite' : 'selkirks', signal),
+    loadForest(signal, lite),
   ])
-  return { grid, local, valley, lite }
+  return { grid, local, valley, forest, lite }
 }

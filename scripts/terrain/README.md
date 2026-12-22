@@ -27,13 +27,18 @@ python3 -m venv "$work/venv"
 npm install --prefix "$work" sharp@0.35.6
 "$work/venv/bin/python" scripts/terrain/sample.py "$work"
 NODE_PATH="$work/node_modules" node scripts/terrain/build.cjs "$work"
+mkdir -p "$work/baked"
+"$work/venv/bin/python" scripts/terrain/bake.py "$work" "$work/baked"
+cp "$work"/baked/*.webp "$work"/baked/forest*.bin public/terrain/
 NODE_PATH="$work/node_modules" node scripts/terrain/mobile.cjs
 npm test
 ```
 
 The sampler reprojects the source windows to north-up longitude and latitude grids.
-The build combines satellite reflectance with lidar canopy height, relief and simulated
-winter sunlight. The full view uses a 4096-pixel resort texture and a 2048-pixel valley texture. Snow cover
+`build.cjs` packs the elevation grids. `bake.py` separates forest from snow with the
+near-infrared band, then relights the ground with ray-traced sun shadows and open-sky
+shading from the lidar surface. Its sun direction, light colours and tone curve must
+match `SUN` in `terrain-data.ts` and the shader in `mountain-air.ts`. The full view uses a 4096-pixel resort texture and a 2048-pixel valley texture. Snow cover
 and shadowing are illustrative. The camera and sky are rendered in Three.js.
 
 `mackenzie.bin` holds the 321 × 321 regional grid and 513 × 513 resort grid in order.
@@ -42,13 +47,26 @@ little-endian 16-bit differences, with gzip compression over both grids. The res
 covers the middle fifth of each axis of the regional grid. Keep the bounds and grid
 sizes in sync with `app/ui/public/terrain-data.ts`.
 
+`forest.bin` places one tree per lidar crown on a 682 × 682 grid, gzipped. The first
+plane holds the position within each cell (3 bits east, 3 bits south) and the second holds
+height (upper 6 bits, 1.5 m steps, zero for no tree) and direct sun (lower 2 bits).
+`forest-lite.bin` is a single 256 × 256 plane in 3 m steps, and the browser picks the
+position within each cell. Each tree is one textured triangle, so the forest has its
+own limits in the tests, separate from the terrain mesh.
+
+`preview-lite.webp` is a 320-pixel capture of the map canvas at **Reset view** with
+layers off, saved at WebP quality 34. Retake it if the opening view changes.
+
+Browsers cache these files for seven days. After changing an image, raise the `?v=`
+number in `terrain-data.ts`, `terrain-panel.tsx` and `zone-map-3d.tsx`.
+
 ## Small screens and slow networks
 
 Run `mobile.cjs` with the same Sharp installation to rebuild just the lightweight
 assets from the checked-in full-size files. It selects every fourth elevation
 sample in both axes, retaining the mesh boundaries. The resulting 81 × 81
 regional grid and 129 × 129 resort grid use the same encoding. The local and
-valley tiles are 768 and 384 pixels, with a 208-pixel preview. The lossless
+valley tiles are 768 and 384 pixels. The lossless
 slope overlay uses the full grid's vertex normals and the same four bands as
 the full-size shader. The browser only requests it on selection.
 

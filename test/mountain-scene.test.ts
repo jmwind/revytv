@@ -11,6 +11,7 @@ import {
 } from '../app/ui/public/mountain-scene.ts'
 import { decodeHeights, DEPTH, latLonToXZ, TERRAIN_BBOX, useLiteTerrain, WIDTH } from '../app/ui/public/terrain-data.ts'
 import { LANDMARKS, RESORT_LIFTS, SKI_RUNS } from '../app/ui/public/mackenzie-terrain.ts'
+import { FOREST_CELLS, LITE_FOREST_CELLS, plantForest } from '../app/ui/public/mountain-forest.ts'
 import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { LAP, mountainTour, projectStop, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
@@ -22,6 +23,13 @@ const grid = decodeHeights(Uint8Array.from(gunzipSync(packed)).buffer)
 
 const mobilePacked = readFileSync(new URL('../public/terrain/mackenzie-lite.bin', import.meta.url))
 const mobile = decodeHeights(Uint8Array.from(gunzipSync(mobilePacked)).buffer, true)
+
+function forestSize(name: string) {
+  return statSync(new URL(`../public/terrain/${name}.bin`, import.meta.url)).size
+}
+function forestBytes(name: string) {
+  return Uint8Array.from(gunzipSync(readFileSync(new URL(`../public/terrain/${name}.bin`, import.meta.url))))
+}
 
 describe('Mount Mackenzie terrain', () => {
   it('defaults to run status alone when available without rendering the run picker offscreen', async () => {
@@ -65,8 +73,8 @@ describe('Mount Mackenzie terrain', () => {
     assert.equal(useLiteTerrain(false, { downlink: 8 }), false)
   })
 
-  it('keeps mobile terrain under 150 KiB and 46,000 drawn triangles', () => {
-    let bytes = mobilePacked.length
+  it('keeps mobile terrain and forest under 150 KiB and 46,000 drawn terrain triangles', () => {
+    let bytes = mobilePacked.length + forestSize('forest-lite')
     for (let tile of ['mackenzie-lite', 'selkirks-lite', 'preview-lite']) {
       bytes += statSync(new URL(`../public/terrain/${tile}.webp`, import.meta.url)).size
     }
@@ -77,6 +85,37 @@ describe('Mount Mackenzie terrain', () => {
     local.dispose()
     region.dispose()
     assert.throws(() => decodeHeights(new ArrayBuffer(12), true), /grid size/)
+  })
+
+  it('keeps the full terrain download under 5 MB', () => {
+    let bytes = packed.length + forestSize('forest')
+    for (let tile of ['mackenzie', 'selkirks']) {
+      bytes += statSync(new URL(`../public/terrain/${tile}.webp`, import.meta.url)).size
+    }
+    assert.ok(bytes < 5_000_000)
+  })
+
+  it('roots one single-triangle tree per lidar crown in the snow, within a separate budget', () => {
+    for (let [name, ground, lite, most] of [
+      ['forest', grid, false, 400_000], ['forest-lite', mobile, true, 60_000],
+    ] as const) {
+      let bytes = forestBytes(name)
+      let cells = (lite ? LITE_FOREST_CELLS : FOREST_CELLS) ** 2
+      let crowns = bytes.subarray(lite ? 0 : cells).filter(b => b >> 2).length
+      let groves = plantForest(bytes, ground, lite)
+      let trees = groves.reduce((sum, g) => sum + g.length / 5, 0)
+      assert.equal(trees, crowns)
+      assert.ok(trees > most * 0.9 && trees <= most, name + ' ' + trees)
+      for (let grove of groves) {
+        for (let i = 0; i < grove.length; i += 5 * 97) {
+          let [x, y, z, height, trait] = grove.subarray(i, i + 5) as unknown as number[]
+          assert.ok(Math.abs(x!) <= WIDTH / 2 && Math.abs(z!) <= DEPTH / 2)
+          assert.ok(Math.abs(y! - ground.surfaceHeight(x!, z!)) < 1e-3)
+          assert.ok(height! > 0 && height! < 0.2 && trait! >= 0 && trait! < 4)
+        }
+      }
+      assert.throws(() => plantForest(bytes.subarray(1), ground, lite), /forest size/)
+    }
   })
 
   it('aligns the winter pass with the resort. North is negative Z', () => {
@@ -116,16 +155,16 @@ describe('Mount Mackenzie terrain', () => {
     for (let terrain of [grid, mobile]) {
       for (let lift of RESORT_LIFTS) {
         let { rope, towers, cabin, offset } = liftCircuit(lift, terrain)
-        assert.equal(offset, (cabin ? 0.048 : 0.043) * 0.75)
+        assert.equal(offset, (cabin ? 0.048 : 0.043) * 0.33)
         let stations = towers.filter(t => t.station)
         assert.deepEqual(stations.map(t => [t.point.x, t.point.z]), lift.points.map(pair => latLonToXZ(...pair)))
         assert.ok(rope.getPointAt(0).distanceTo(rope.getPointAt(1)) < 1e-6)
         for (let i = 0; i < 1000; i++) {
           let { x, y, z } = rope.getPointAt(i / 1000)
-          let bottom = y - (cabin ? 0.081 : 0.071) * 0.75
+          let bottom = y - (cabin ? 0.081 : 0.071) * 0.375
           for (let k = 0; k < 8; k++) {
             let angle = k * Math.PI / 4
-            let snow = terrain.height(x + 0.03 * Math.sin(angle), z + 0.03 * Math.cos(angle))
+            let snow = terrain.height(x + 0.013 * Math.sin(angle), z + 0.013 * Math.cos(angle))
             assert.ok(bottom > snow, lift.name)
           }
         }
@@ -142,7 +181,7 @@ describe('Mount Mackenzie terrain', () => {
       for (let i = 0; i < attr.count; i++) tints.add(new Color().fromBufferAttribute(attr, i).getHex())
       return tints
     })
-    assert.deepEqual(fleets.map(mesh => mesh.count), [19, 1, 27])
+    assert.deepEqual(fleets.map(mesh => mesh.count), [39, 1, 68])
     for (let [index, fleet] of fleets.entries()) {
       fleet.geometry.computeBoundingBox()
       let drop = -fleet.geometry.boundingBox!.min.y
@@ -162,10 +201,15 @@ describe('Mount Mackenzie terrain', () => {
         fleet.getMatrixAt(i, matrix)
         let start = new Vector3().fromArray(before[index]!, i * 16 + 12)
         let distance = start.distanceTo(new Vector3().setFromMatrixPosition(matrix))
-        assert.ok(distance > 0.025 && distance < 0.041)
-        assert.equal(matrix.elements[5], 1)
+        assert.ok(distance > 0.013 && distance < 0.021)
+        // Half the shared model's size on the map, upright on the slope.
+        assert.ok(Math.abs(matrix.elements[5]! - 0.5) < 1e-6)
       }
     }
+    lifts.update(0.5, 0.34)
+    let near = new Matrix4()
+    fleets[0]!.getMatrixAt(0, near)
+    assert.ok(near.elements[5]! > 0.4 && near.elements[5]! < 0.5)
     lifts.dispose()
   })
 
@@ -317,9 +361,9 @@ describe('Mount Mackenzie terrain', () => {
     camera.lookAt(target)
     camera.updateMatrixWorld()
     for (let [name, station, x, y] of [
-      ['The Stoke', 1, 0.47, 0.14],
-      ['The Ripper', 0, 0.16, 0.68],
-      ['Revelation Gondola', 1, 0.84, 0.90],
+      ['The Stoke', 1, 0.47, 0.225],
+      ['The Ripper', 0, 0.193, 0.673],
+      ['Revelation Gondola', 1, 0.81, 0.885],
     ] as const) {
       let lift = RESORT_LIFTS.find(lift => lift.name === name)!
       let p = liftCircuit(lift, grid).towers.filter(t => t.station)[station]!.point.clone().project(camera)

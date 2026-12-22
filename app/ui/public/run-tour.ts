@@ -16,7 +16,7 @@ export function mountainTour(home: View, progress: number): View {
   let angle = progress * 2 * Math.PI
   return {
     az: home.az - angle,
-    el: home.el + 0.1 * (1 - Math.cos(angle)),
+    el: home.el + 0.17 * (1 - Math.cos(angle)),
     dist: home.dist,
     target: home.target.clone(),
   }

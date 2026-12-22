@@ -1,6 +1,8 @@
 import * as THREE from './terrain-three.ts'
 
-import { DEPTH, EXTENT, RELIEF, WIDTH, type loadMountain } from './terrain-data.ts'
+import { atmosphere, noiseShader } from './mountain-air.ts'
+import { createForest } from './mountain-forest.ts'
+import { DEPTH, EXTENT, RELIEF, WIDTH, type decodeHeights, type loadMountain } from './terrain-data.ts'
 
 export function terrainGeometry(heights: Float32Array, size: number, outer: boolean) {
   let scale = outer ? EXTENT : 1
@@ -37,17 +39,6 @@ export function terrainGeometry(heights: Float32Array, size: number, outer: bool
   return geo
 }
 
-// Render the winter horizon in world space so it moves with the camera pitch.
-// Share its colour with the terrain fog to hide the finite edge of the valley.
-const skyLight = `
-  vec3 airLight(vec3 dir) {
-    float south = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
-    vec3 horizon = mix(vec3(.89,.91,.93), vec3(1.,.95,.87), south);
-    vec3 sky = mix(vec3(.22,.44,.66), vec3(.40,.60,.77), south);
-    return mix(horizon, sky, smoothstep(-.065, .43, dir.y));
-  }
-`
-
 export function createSky() {
   let sky = new THREE.Mesh(new THREE.SphereGeometry(45, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -62,95 +53,102 @@ export function createSky() {
     `,
     fragmentShader: `
       varying vec3 vDirection;
-      ${skyLight}
-      float hash(vec2 p) {
-        vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
-      float noise(vec2 p) {
-        vec2 i = floor(p), u = fract(p);
-        u = u*u*(3. - 2.*u);
-        return mix(mix(hash(i), hash(i+vec2(1,0)), u.x),
-                   mix(hash(i+vec2(0,1)), hash(i+1.), u.x), u.y);
-      }
+      ${atmosphere}
+      ${noiseShader}
       void main() {
         vec3 dir = normalize(vDirection);
         vec3 col = airLight(dir);
-        float sun = max(0., dot(dir, normalize(vec3(-.76,.24,.61))));
-        col += vec3(.24,.17,.09)*pow(sun, 16.) + vec3(.76,.62,.36)*pow(sun, 540.);
-        // Thin, stationary high cloud. Keep the horizon clear where it meets fog.
+        float sun = max(0., dot(dir, SUN));
+        col += vec3(.24,.17,.09)*pow(sun, 16.) + vec3(.76,.62,.36)*pow(sun, 900.);
+        // Thin, stationary high cloud. Keep the horizon clear where it meets haze.
         if (dir.y > .005) {
-          vec2 p = dir.xz / (dir.y + .045) * vec2(1.3, 3.8);
-          float cloud = 0.;
-          float weight = .5;
-          for (int i=0; i<5; i++) {
-            cloud += weight * noise(p);
-            p = mat2(1.85, .72, -.72, 1.85) * p;
-            weight *= .5;
-          }
-          col = mix(col, vec3(1.,.977,.94), smoothstep(.35,.72,cloud)*smoothstep(.005,.12,dir.y)*.78);
+          vec2 p = dir.xz / (dir.y + .06) * vec2(.9, 2.9);
+          float cloud = billow(p + billow(p*.6)*1.3);
+          col = mix(col, vec3(.97,.975,.985), smoothstep(.42,.80,cloud)*smoothstep(.01,.16,dir.y)*.62);
         }
         gl_FragColor = vec4(col, 1.);
       }
     `,
   }))
-  // Draw last so opaque mountain pixels skip the sky fragment shader.
+  // Draw after the terrain so opaque mountain pixels skip the sky shader.
   sky.frustumCulled = false
   sky.renderOrder = 1
   return sky
 }
 
-// Break up the flat satellite canopy when zoomed in. Sample
-// the winter image and trail mask on the GPU, with one draw for the grove.
-function canopy(data: Awaited<ReturnType<typeof loadMountain>>, local: THREE.Texture, overlay: { value: THREE.Texture }) {
-  let geometry = new THREE.PlaneGeometry(1, 1)
+// Morning fog lying over the Columbia. A few stacked sheets follow the valley
+// floor; each vertex knows its clearance, so the fog thins out against a slope
+// instead of cutting across it.
+export function createFog(grid: ReturnType<typeof decodeHeights>, lite: boolean, focus: { value: number }) {
+  let sheets = lite ? 3 : 7, cells = lite ? 64 : 128
+  let positions: number[] = [], traits: number[] = [], indices: number[] = []
+  for (let sheet = 0; sheet < sheets; sheet++) {
+    let level = (sheet + 0.5) / sheets
+    let y = 0.10 + level * 0.34
+    let start = positions.length / 3
+    let clear: number[] = []
+    for (let row = 0; row <= cells; row++) {
+      for (let col = 0; col <= cells; col++) {
+        let x = (col / cells - 0.5) * WIDTH * EXTENT, z = (row / cells - 0.5) * DEPTH * EXTENT
+        // Keep the resort and its village out of the fog.
+        let away = Math.max(Math.abs(x) / WIDTH, Math.abs(z) / DEPTH)
+        let gap = (y - grid.height(x, z, true)) * THREE.MathUtils.smoothstep(away, 0.48, 1.0)
+          * (1 - THREE.MathUtils.smoothstep(away, 1.9, 2.4))
+        clear.push(gap)
+        positions.push(x, y, z)
+        traits.push(gap, level)
+      }
+    }
+    for (let row = 0; row < cells; row++) {
+      for (let col = 0; col < cells; col++) {
+        let i = row * (cells + 1) + col
+        if (Math.max(clear[i]!, clear[i + 1]!, clear[i + cells + 1]!, clear[i + cells + 2]!) <= 0) continue
+        indices.push(start + i, start + i + cells + 1, start + i + 1, start + i + cells + 1, start + i + cells + 2, start + i + 1)
+      }
+    }
+  }
+  let geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3))
+  geometry.setAttribute('trait', new THREE.BufferAttribute(new Float32Array(traits), 2))
+  geometry.setIndex(indices)
   let material = new THREE.ShaderMaterial({
-    uniforms: { photo: {value:local}, routes: overlay },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uFocus: focus },
     vertexShader: `
-      varying vec2 leaf;
-      varying float shade;
-      uniform sampler2D photo, routes;
+      attribute vec2 trait;
+      varying vec3 vPoint;
+      varying vec2 vTrait;
       void main() {
-        vec3 p = instanceMatrix[3].xyz;
-        vec2 tile = p.xz / vec2(${WIDTH},${DEPTH}) + .5;
-        float size = instanceMatrix[0][0];
-        float d = length(cameraPosition-p);
-        float forest = 1.-smoothstep(.36,.59,texture2D(photo,tile).g);
-        size *= forest * (1.-smoothstep(.55,1.55,d)) * (1.-texture2D(routes,vec2(tile.x,1.-tile.y)).a);
-        p.y += (uv.y-.09)*size;
-        p.xz += vec2(viewMatrix[0][0],viewMatrix[2][0])*position.x*size*.52;
-        leaf = uv;
-        shade = fract(instanceMatrix[0][0]*8.e2);
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        vPoint = position;
+        vTrait = trait;
+        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
-      varying vec2 leaf;
-      varying float shade;
+      ${atmosphere}
+      ${noiseShader}
+      uniform float uFocus;
+      varying vec3 vPoint;
+      varying vec2 vTrait;
       void main() {
-        float x = abs(leaf.x-.5)*2.;
-        float tuft = fract(sin(dot(floor(leaf*vec2(19.,42.)),vec2(32.7,111.2))+shade)*517.87);
-        float row = fract(leaf.y*(7.+shade*5.)+x*1.3+tuft*.26+shade);
-        if (x > (.55+.24*tuft+.32*row)*(1.-leaf.y*.91) || leaf.y < .075) discard;
-        vec3 pine=mix(vec3(.066,.12,.145),vec3(.19,.28,.31),shade);
-        vec3 snow=mix(vec3(.46,.56,.67),vec3(.9,.95,1.),shade);
-        gl_FragColor=vec4(mix(pine,snow,smoothstep(.33,.82,row)*(.24+leaf.y*.44)*(.47+tuft*.53)),1.);
+        if (vTrait.x <= 0.) discard;
+        vec2 p = vPoint.xz*.55;
+        float shape = billow(p + vTrait.y*.35);
+        float body = smoothstep(.36 + .20*vTrait.y, .72, shape + .10);
+        float a = body*smoothstep(0.,.16,vTrait.x)*${lite ? '.60' : '.38'};
+        if (a < .004) discard;
+        // Bright tops, blue undersides.
+        float rim = billow(p + vTrait.y*.35 + SUN.xz*.09) - shape;
+        vec3 c = mix(vec3(.66,.76,.88), vec3(.985,.975,.955), clamp(.30+.62*vTrait.y - rim*2.6, 0., 1.));
+        gl_FragColor = vec4(throughAir(c, vPoint, uFocus), a);
       }`,
   })
-  let grove = new THREE.InstancedMesh(geometry,material,data.lite ? 7100 : 23500)
-  let seed = 106
-  let random = () => (seed = seed*16807 % 2147483647)/2147483647
-  let m = new THREE.Matrix4()
-  for (let i=0;i<grove.count;i++) {
-    let x=-2.22+random()*2.65, z=-.36+random()*2.39
-    let h=.021+random()*.028
-    grove.setMatrixAt(i,m.makeScale(h,h,h).setPosition(x,data.grid.surfaceHeight(x,z),z))
-  }
-  return grove
+  let fog = new THREE.Mesh(geometry, material)
+  fog.renderOrder = 2
+  return fog
 }
 
 export function createMountain(
-  data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture,
+  data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture, groom: THREE.Texture,
   lifts: { shadow: THREE.Texture; projection: THREE.Matrix4 },
 ) {
   let texture = (image: ImageBitmap | HTMLImageElement) => {
@@ -168,6 +166,7 @@ export function createMountain(
     uLiftShadow: { value: lifts.shadow }, uLightView: { value: lifts.projection },
     uSlope: { value: false }, uSlopeMap: { value: null as THREE.Texture | null },
     uBakedSlope: { value: false }, uFocus: { value: 6.8 },
+    uGroom: { value: groom }, uTrees: { value: Number(!!data.forest) },
   }
   // All imagery and canvas overlays are already display-encoded. Blend them
   // in the same space, independent of the dashboard's light/dark theme.
@@ -186,8 +185,10 @@ export function createMountain(
       }
     `,
     fragmentShader: `
-      ${skyLight}
-      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow, uSlopeMap;
+      ${atmosphere}
+      ${noiseShader}
+      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow, uSlopeMap, uGroom;
+      uniform float uTrees;
       varying vec2 vShadow;
       uniform bool uSlope, uBakedSlope;
       uniform float uFocus;
@@ -199,25 +200,71 @@ export function createMountain(
         float edge = max(abs(p.x),abs(p.y));
         vec2 tile = vec2(p.x, -p.y);
         vec3 c = texture2D(uValley, tile / 5.0 + 0.5).rgb;
-        // Cool the shaded forest and keep warm light on exposed snow.
-        c = c * vec3(1.07,1.06,1.04) - vec3(.046,.031,.008);
+        float away = distance(vPoint,cameraPosition);
+        // Give the forest across the valley a grain of separate crowns.
+        float wood = 1.-smoothstep(.30,.56,c.b);
+        float stand = noise(vPoint.xz*34.)*.6 + noise(vPoint.xz*83.)*.4;
+        // Ragged stands at the edge of each clearing hide the 19 m photograph.
+        float open = smoothstep(.36,.60,c.b+(stand-.5)*.42);
+        c *= mix(1., mix(.70,1.10,open), .8*smoothstep(.22,.34,c.b)*(1.-smoothstep(.72,.86,c.b)));
+        c *= 1. + (stand-.5)*mix(.08,1.15,wood)*(1.-smoothstep(4.,17.,away));
+        // Fray the shadows between two-metre samples.
+        vec2 ragged = away > 1.6 ? vec2(0.) : (vec2(noise(vPoint.xz*420.),noise(vPoint.zx*420.+9.))
+          + .6*vec2(noise(vPoint.xz*1100.),noise(vPoint.zx*1100.+5.))-.8)*.0005*(1.-smoothstep(.8,1.6,away));
+        if (edge < 0.5) c = mix(texture2D(uLocal, tile + 0.5 + ragged).rgb, c, smoothstep(0.478, 0.5, edge));
+        // Read the baked light back: bright means snow, neutral means sunlit.
+        float snow = smoothstep(.40,.66,c.b);
+        float lit = smoothstep(.74,.97,c.r/max(c.b,.01));
+        // Up close the planted trees stand in for the crowns in the photograph.
+        // Leave the snow and shade between them.
+        float bare = uTrees*(1.-smoothstep(.35,1.35,away))*step(edge,.5);
+        vec3 shade = vec3(.565,.665,.825) + (c-.25)*.3;
+        c = mix(c, max(c,shade), bare*(1.-snow)*.86);
+        snow = max(snow, bare*.8);
+        // Rebuild snow tones from brightness, free of image compression tints.
+        float bright = dot(c, vec3(.3,.59,.11));
+        vec3 clean = mix(vec3(.45,.56,.76), vec3(1.,.985,.955), smoothstep(.48,.98,bright));
+        c = mix(c, clean, snow*.85*${data.lite ? '1.' : '(1.-smoothstep(.9,2.6,away))'});
+        // Between the planted trees, trade stretched crowns for an even understorey.
+        if (uTrees > .5 && edge < .5 && away < 4.) {
+          vec3 calm = texture2D(uLocal, tile + .5, 2.6).rgb;
+          float twig = noise(vPoint.xz*190.)*.6 + noise(vPoint.xz*430.)*.4;
+          c = mix(c, calm*(.52+.5*twig), (1.-snow)*.8*(1.-smoothstep(1.6,4.,away)));
+        }
+        // Wind-packed drifts, ripples and grain, in kilometres. Each layer fades
+        // as its waves approach the size of a pixel.
+        if (away < 5.5 && snow > .01) {
+          float pixel = away*.0011;
+          vec2 w = mat2(.83,.56,-.56,.83)*vPoint.xz;
+          float relief = 0.;
+          vec2 q = w*vec2(9.,24.);
+          vec2 sunStep = mat2(.83,.56,-.56,.83)*SUN.xz;
+          relief += (noise(q)-noise(q+sunStep*vec2(.30,.55)))*.62*(1.-smoothstep(.004,.022,pixel));
+          q = w*vec2(46.,130.) + noise(w*14.)*2.4;
+          relief += (noise(q)-noise(q+sunStep*vec2(.35,.6)))*.60*(1.-smoothstep(.0008,.0040,pixel));
+          q = w*vec2(330.,620.) + noise(w*60.)*3.;
+          relief += (noise(q)-noise(q+sunStep*vec2(.4,.6)))*.55*(1.-smoothstep(.00018,.0009,pixel));
+          c *= 1. - relief*snow*mix(vec3(.10,.08,.05),vec3(.23,.19,.125),lit);
+          // Surface hoar catches the sun one crystal at a time.
+          vec2 crystal = vPoint.xz*1500.;
+          float glint = hash(floor(crystal)+floor(cameraPosition.xz*60.));
+          glint = smoothstep(.996,.9995,glint)*(1.-smoothstep(.10,.42,length(fract(crystal)-.5)));
+          c += vec3(1.,.96,.88)*glint*lit*snow*.45*(1.-smoothstep(.0003,.0009,pixel));
+        }
         if (edge < 0.5) {
-          vec3 surface = texture2D(uLocal, tile + 0.5).rgb;
-          // Restore a fine snow and forest texture at gondola height using
-          // smaller-scale samples of the same winter mosaic.
-          if (uFocus<2.1) {
-            float closeUp=1.-smoothstep(.35,2.1,distance(vPoint,cameraPosition));
-            float detail=texture2D(uLocal,fract(tile*11.7+.38)).g-.52;
-            float fine=texture2D(uLocal,fract(tile*47.9+.17)).r-.5;
-            float clearing=smoothstep(.31,.76,surface.g+detail*.13+fine*.055);
-            vec3 winter=mix(vec3(.128,.23,.273),vec3(.875,.913,.961),clearing);
-            winter+=(detail*.115+fine*.081)*(1.24-.62*clearing);
-            surface=mix(surface,winter,closeUp*.82);
+          // Corduroy: each pass of the groomer reflects a little differently,
+          // with fine ribs once the camera is near enough to resolve them.
+          vec4 pass = texture2D(uGroom, uv);
+          if (pass.a > .02 && away < 3.4) {
+            vec2 along = normalize(pass.rg*2.-1.+.0001);
+            float across = dot(vPoint.xz, vec2(-along.y,along.x));
+            float lane = across*150.;
+            float edgeOfPass = abs(fract(lane)-.5)*2.;
+            float ribs = sin(across*4200.)*(1.-smoothstep(.0002,.00062,away*.0011));
+            float groomed = pass.a*snow*(1.-smoothstep(1.6,3.4,away));
+            c *= 1. + groomed*((step(.5,fract(lane*.5))-.5)*.04 - smoothstep(.88,1.,edgeOfPass)*.075 + ribs*.05);
           }
-          surface += (surface - vec3(.49,.42,.32)) * .11;
-          surface.b += .028 * (1. - surface.g);
-          c = mix(surface, c, smoothstep(0.458, 0.5, edge));
-          c *= 1. - vec3(.32, .27, .21) * texture2D(uLiftShadow, vShadow).a;
+          c *= 1. - vec3(.46,.36,.20)*texture2D(uLiftShadow, vShadow).a*(.25+.75*lit);
           if (uBakedSlope) {
             vec4 band = texture2D(uSlopeMap, uv);
             c = mix(c, band.rgb, band.a);
@@ -234,25 +281,21 @@ export function createMountain(
           // Soften the map strokes when a single trail fills the foreground.
           c = mix(c, line.rgb, line.a * mix(.26, 1., smoothstep(.48, 2.7, uFocus)));
         }
-        float d = distance(cameraPosition, vPoint);
-        float behind = max(d - uFocus - 1.4, 0.0);
-        float haze = 1.0 - exp(-0.012*d - behind*(0.08 + 0.105*exp(-vPoint.y)));
+        vec3 seen = throughAir(c, vPoint, uFocus);
         float horizon = smoothstep(1.95, 2.49, edge);
-        vec3 sky = airLight(normalize(vPoint-cameraPosition));
-        vec3 air = mix(vec3(.55,.67,.80),sky,smoothstep(.32,1.,haze));
-        gl_FragColor = vec4(mix(mix(c, air, haze),sky,horizon),1.);
+        gl_FragColor = vec4(mix(seen, airLight(normalize(vPoint-cameraPosition)), horizon), 1.);
       }
     `,
   })
   let mountain = new THREE.Mesh(terrainGeometry(data.grid.resort, data.grid.resortCells, false), material)
   let region = new THREE.Mesh(terrainGeometry(data.grid.region, data.grid.regionCells, true), material)
   let sky = createSky()
-  let grove = canopy(data, local, uniforms.uOverlay)
-  mountain.add(grove)
+  let forest = data.forest && createForest(data.forest, data.grid, data.valley, data.lite, uniforms.uOverlay, uniforms.uFocus, uniforms.uLocal)
+  let fog = createFog(data.grid, data.lite, uniforms.uFocus)
   function dispose() {
-    grove.dispose()
-    grove.geometry.dispose()
-    grove.material.dispose()
+    forest?.dispose()
+    fog.geometry.dispose()
+    fog.material.dispose()
     sky.geometry.dispose()
     sky.material.dispose()
     mountain.geometry.dispose()
@@ -263,7 +306,7 @@ export function createMountain(
     if ('close' in data.valley) data.valley.close()
     material.dispose()
   }
-  return { mountain, region, sky, grove, uniforms, dispose }
+  return { mountain, region, sky, forest, fog, uniforms, dispose }
 }
 
 // The tour uses the same orbit and focus as manual navigation, so dragging
@@ -280,8 +323,8 @@ export function overview(portrait: boolean, panelHeight = 640): View {
   // Allow for the toolbars on short landscape screens.
   let short = THREE.MathUtils.smoothstep(490 - panelHeight, 0, 115)
   return {
-    az: -2.194, el: 0.477, dist: portrait ? 9.1 : 5.4 + 2.5 * short,
-    target: new THREE.Vector3(-0.06, 1.3 + 0.32 * short, 0.36),
+    az: -2.194, el: 0.36, dist: portrait ? 9.1 : 5.9 + 2.5 * short,
+    target: new THREE.Vector3(-0.06, 1.42 + 0.26 * short, 0.36),
   }
 }
 
@@ -302,7 +345,7 @@ export function mountainLens(width: number, height: number, panelHeight: number)
   }
 }
 
-export const MIN_ZOOM_DIST = 1.25
+export const MIN_ZOOM_DIST = 0.8
 const MAX_ZOOM_DIST = 16
 
 export function zoomView(view: View, home: View, factor: number) {

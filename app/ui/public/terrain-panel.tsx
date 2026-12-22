@@ -4,7 +4,7 @@ import type { ZoneMap3DProps } from './zone-map-3d.tsx'
 
 const preview = css({
   display: 'grid', placeItems: 'center', height: 'clamp(490px, 48vw, 640px)',
-  background: 'var(--panel-2) url(/terrain/preview-lite.webp) center / cover',
+  background: 'var(--panel-2) url(/terrain/preview-lite.webp?v=2) center / cover',
   '@media (max-width: 720px)': { height: '480px' },
   '& button': { background: 'var(--panel)', color: 'var(--ink)', padding: '10px', cursor: 'pointer' },
 })

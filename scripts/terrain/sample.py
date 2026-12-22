@@ -34,8 +34,9 @@ def sample(url, name, bounds, size, step=1):
 with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', CPL_VSIL_CURL_ALLOWED_EXTENSIONS='.tif',
                   GDAL_HTTP_MAX_RETRY='2'):
     sample(f'{elevation}/mrdem-30/mrdem-30-dtm.tif', 'far-dtm', valley, 1536)
+    sample(f'{elevation}/mrdem-30/mrdem-30-dsm.tif', 'far-dsm', valley, 1536)
     for band in ('dtm', 'dsm'):
         sample(f'{elevation}/hrdem-mosaic-2m/2_4-mosaic-2m-{band}.tif', f'near-{band}', resort, 4096)
-    for band, name in [('B04', 'red'), ('B03', 'green'), ('B02', 'blue')]:
+    for band, name in [('B04', 'red'), ('B03', 'green'), ('B02', 'blue'), ('B08', 'nir')]:
         sample(f'{sentinel}/{band}.tif', f'winter-{name}', valley, 2048, 2)
         sample(f'{sentinel}/{band}.tif', f'snow-{name}', resort, 1024)

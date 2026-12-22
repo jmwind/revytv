@@ -87,14 +87,16 @@ export function createSkiers(grid: Ground, report?: GroomingLayerData['runs'], l
     return {
       track, offset: distance - start, speed: (track.easy ? 0.032 : 0.045) + random() * 0.022,
       phase: random() * 2 * Math.PI, frequency: 30 + random() * 18,
-      width: 0.008 + random() * 0.008, size: 0.022 + random() * 0.005,
+      width: 0.008 + random() * 0.008, size: 0.0135 + random() * 0.003,
       jump: !track.easy && random() < 0.45 ? track.length * (0.25 + 0.5 * random()) : -1,
     }
   })
 
   let right = new Vector3(), up = new Vector3(), forward = new Vector3(), pos = new Vector3()
   let pose = new THREE.Matrix4(), lean = new THREE.Matrix4(), scale = new Vector3()
-  function update(seconds: number) {
+  // Skiers are drawn large enough to follow from across the valley. The map
+  // shrinks them towards life size as the camera comes down to the snow.
+  function update(seconds: number, zoom = 1) {
     for (let i = 0; i < riders.length; i++) {
       let { track: { path, length }, offset, speed, phase, frequency, width, size, jump } = riders[i]!
       let d = (offset + seconds * speed) % length
@@ -118,7 +120,7 @@ export function createSkiers(grid: Ground, report?: GroomingLayerData['runs'], l
       // before restarting at the top, never traversing the hill uphill.
       let air = Math.max(0, 1 - ((d - jump) / 0.04) ** 2)
       pos.y = grid.surfaceHeight(pos.x, pos.z) + 0.002 + air * 0.015
-      let s = size * Math.min(1, Math.min(d, length - d) / 0.022)
+      let s = size * zoom * Math.min(1, Math.min(d, length - d) / 0.022)
       pose.scale(scale.set(s, s * (1 - air * 0.22), s))
       mesh.setMatrixAt(i, pose.setPosition(pos))
     }

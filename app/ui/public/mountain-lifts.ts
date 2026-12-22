@@ -1,7 +1,7 @@
 import * as THREE from './terrain-three.ts'
 
 import { RESORT_LIFTS, type LiftLine } from './mackenzie-terrain.ts'
-import { latLonToXZ, type decodeHeights } from './terrain-data.ts'
+import { latLonToXZ, SUN, type decodeHeights } from './terrain-data.ts'
 
 type Ground = ReturnType<typeof decodeHeights>
 const { Vector3 } = THREE
@@ -12,9 +12,15 @@ const resortBlue = 0x4298b5
 const gondolaYellow = 0xffcf24
 const aluminum = 0xd0d0d0
 const brushed = 0x999999
-const cabinCount = 20
+const cabinCount = 40
 // Scale hardware around its mount, leaving geographic coordinates alone.
-const liftScale = 0.75
+// Terminals come out about 60 m long, twice life size, and towers stand
+// clear of the trees. The cabin model keeps its own size for Pow Heist.
+const liftScale = 0.33
+const modelScale = 0.75
+// Real cabins are 2 m wide and would vanish from across the valley. Draw them
+// 18 m wide there and shrink them as the map zooms in.
+const carrierScale = 0.375
 
 // Kilometres. Like the trail strokes, the lift hardware is enlarged for
 // legibility. The route and stations come from the map, the spans are illustrative.
@@ -22,8 +28,8 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
   let cabin = lift.kind === 'gondola'
   let offset = (cabin ? 0.048 : 0.043) * liftScale
   let clearance = (cabin ? 0.13 : 0.115) * liftScale
-  let depth = (cabin ? 0.081 : 0.071) * liftScale
-  let radius = 0.04 * liftScale
+  let depth = (cabin ? 0.081 : 0.071) * carrierScale
+  let radius = 0.04 * carrierScale
   let sagDepth = 0.011 * liftScale
   function highPoint(x: number, z: number, radius: number) {
     let high = grid.height(x, z)
@@ -41,7 +47,7 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
   let supports: { point: THREE.Vector3; station: boolean }[] = []
   for (let s = 1; s < stops.length; s++) {
     let start = stops[s - 1]!, end = stops[s]!
-    let count = Math.ceil(start.distanceTo(end) / 0.34)
+    let count = Math.ceil(start.distanceTo(end) / 0.2)
     for (let i = 0; i < count; i++) {
       let point = start.clone().lerp(end, i / count)
       supports.push({ point, station: i === 0 })
@@ -56,7 +62,7 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
     let side = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw))
     let ground = grid.height(point.x, point.z)
     point.y = ground + clearance
-    if (station) point.y = Math.max(point.y, highPoint(point.x, point.z, offset + radius) + depth + 0.012)
+    if (station) point.y = Math.max(point.y, highPoint(point.x, point.z, offset + radius) + depth + 0.004)
     return { point, station, yaw, side, ground }
   })
 
@@ -72,7 +78,7 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
       let sag = sagDepth * 4 * t * (1 - t)
       for (let sign of [-1, 1]) {
         let lane = p.clone().addScaledVector(side, sign * offset)
-        extra = Math.max(extra, highPoint(lane.x, lane.z, radius) + depth + 0.011 + sag - p.y)
+        extra = Math.max(extra, highPoint(lane.x, lane.z, radius) + depth + 0.004 + sag - p.y)
       }
     }
     a.point.y += extra
@@ -105,8 +111,8 @@ export function liftCircuit(lift: LiftLine, grid: Ground) {
   let rope = new THREE.CatmullRomCurve3(points, true)
   rope.arcLengthDivisions = points.length * 12
   let length = rope.getLength()
-  let count = cabin ? cabinCount : Math.max(3, Math.round(length / 0.34))
-  return { rope, towers, count, offset, speed: (cabin ? 0.078 : 0.064) / length, cabin }
+  let count = cabin ? cabinCount : Math.max(3, Math.round(length / 0.13))
+  return { rope, towers, count, offset, speed: (cabin ? 0.04 : 0.034) / length, cabin }
 }
 
 // Combine the pieces once per model, then instance each finish separately
@@ -233,7 +239,7 @@ export function carrier(paint: number | null) {
       box(aluminum, 0.066, 0.005, 0.004, new Vector3(0, y, -0.012))
     }
   }
-  return build().scale(liftScale, liftScale, liftScale)
+  return build().scale(modelScale, modelScale, modelScale)
 }
 
 export function createLifts(grid: Ground, lite = false) {
@@ -242,12 +248,12 @@ export function createLifts(grid: Ground, lite = false) {
   let glass = material.clone()
   if (typeof document !== 'undefined') glass.map = cabinArtwork()
   let sun = new THREE.DirectionalLight(0xfff4df, 2.1)
-  sun.position.set(-3, 8, 4)
+  sun.position.set(...SUN).multiplyScalar(9.4)
   group.add(sun, new THREE.HemisphereLight(0xe4efff, 0xc4d2e5, 1.9))
   let circuits = RESORT_LIFTS.map(lift => liftCircuit(lift, grid))
   let structure = modelParts()
   for (let { towers, rope, cabin, offset } of circuits) {
-    structure.add(new THREE.TubeGeometry(rope, rope.points.length * 6, 0.004 * liftScale, 5, true), charcoal, new Vector3())
+    structure.add(new THREE.TubeGeometry(rope, rope.points.length * 4, 0.0035 * liftScale, 5, true), charcoal, new Vector3())
     for (let { point, yaw, station, ground, side } of towers) {
       let at = (dy: number) => new Vector3(point.x, point.y + dy * liftScale, point.z)
       function box(color: number, w: number, h: number, d: number, dy: number, lateral = 0) {
@@ -283,7 +289,7 @@ export function createLifts(grid: Ground, lite = false) {
   let carriers = circuits.flatMap(({ rope, speed, count, cabin }) =>
     Array.from({ length: count }, (_, i) => ({
       rope, speed, phase: i / count,
-      paint: cabin ? (i === 6 ? gondolaYellow : resortBlue) : null,
+      paint: cabin ? (i === 12 ? gondolaYellow : resortBlue) : null,
     })),
   )
   let fleets = [resortBlue, gondolaYellow, null].map(paint => {
@@ -296,7 +302,9 @@ export function createLifts(grid: Ground, lite = false) {
   })
 
   let grip = new Vector3(), ahead = new Vector3(), matrix = new THREE.Matrix4()
-  function update(seconds: number) {
+  let size = new Vector3()
+  function update(seconds: number, zoom = 1) {
+    size.setScalar(carrierScale / modelScale * Math.pow(zoom, 0.15))
     for (let { cars, mesh } of fleets) {
       for (let i = 0; i < cars.length; i++) {
         let { rope, speed, phase } = cars[i]!
@@ -305,7 +313,7 @@ export function createLifts(grid: Ground, lite = false) {
         rope.getPointAt((u + 0.0005) % 1, ahead)
         // The hanger stays vertical while the cable pitches up the slope.
         matrix.makeRotationY(Math.atan2(ahead.x - grip.x, ahead.z - grip.z))
-        mesh.setMatrixAt(i, matrix.setPosition(grip))
+        mesh.setMatrixAt(i, matrix.scale(size).setPosition(grip))
       }
       mesh.instanceMatrix.needsUpdate = true
     }
@@ -314,12 +322,12 @@ export function createLifts(grid: Ground, lite = false) {
 
   // Project the animated silhouettes from the sun onto the existing snow
   // shader. No second terrain pass or shadow work when the camera alone moves.
-  let lightView = new THREE.OrthographicCamera(-3.6, 3.6, 3.6, -3.6, 0.1, 20)
+  let lightView = new THREE.OrthographicCamera(-4.2, 4.2, 4.2, -4.2, 0.1, 20)
   lightView.position.copy(sun.position)
   lightView.lookAt(0, 0, 0)
   lightView.updateMatrixWorld()
   let projection = new THREE.Matrix4().multiplyMatrices(lightView.projectionMatrix, lightView.matrixWorldInverse)
-  let resolution = lite ? 512 : 1024
+  let resolution = lite ? 512 : 2048
   let shadow = new THREE.WebGLRenderTarget(resolution, resolution, { depthBuffer: false })
   function castShadows(renderer: THREE.WebGLRenderer) {
     renderer.setRenderTarget(shadow)

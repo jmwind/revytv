@@ -251,10 +251,14 @@ recentres the resort, and **Reset view** also restores the original angle.
 Revelation Gondola, The Stoke, The Ripper and Stellar stay visible on every
 layer and during the flyover. Use **Simulated lifts** to pause or resume their
 motion. Animation starts paused when reduced motion is enabled. The models
-follow mapped lift routes with enlarged cabins and chairs, illustrative tower
+follow mapped lift routes. Terminals are drawn at about twice life size and cabins
+and chairs larger, so their motion stays visible, with illustrative tower
 positions and accelerated travel. Check the resort report for operating status.
 
-The 3D scene uses an archived winter pass. The resort supplies current run and zone
+The ground comes from an archived Sentinel-2 winter pass, relit with one low winter
+sun, and about 393,000 trees stand where lidar measured their crowns. Tree shapes,
+snow, light, sky and valley fog are simulated and do not show current conditions.
+Run corduroy appears only on sections the resort reports as groomed. The resort supplies current run and zone
 reports separately. Vertical relief is exaggerated by 12% for presentation. The
 approximate slope overlay compensates for that exaggeration and uses bare ground
 elevations. The map is intended for orientation only.
@@ -337,8 +341,10 @@ The [terrain build notes](scripts/terrain/README.md) document the imagery, eleva
 sources and offline process. All map assets are served locally from `public/terrain`.
 
 Phones and slow or metered connections use a 45,056-triangle mesh with smaller
-satellite tiles. The preview, elevation and imagery total about 143 KB, plus
-the 3D renderer and page code. The slope overlay loads separately on selection.
+satellite tiles. The preview, elevation, imagery and about 60,000 trees total about 147 KB, plus
+the 3D renderer and page code. The full view downloads about 4.5 MB. If the forest
+file fails to load, the map still opens without individual trees. The map draws
+fewer trees when frames run slow. The slope overlay loads separately on selection.
 The renderer, imagery and run geometry load when the map comes into view.
 Lift and skier animation stops offscreen.
 Terrain assets can be reused from the browser cache for seven days.

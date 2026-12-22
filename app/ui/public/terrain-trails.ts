@@ -1,6 +1,6 @@
 import { SKI_RUNS } from './mackenzie-terrain.ts'
 import { MIN_ZOOM_DIST, type View } from './mountain-scene.ts'
-import { latLonToXZ, TERRAIN_BBOX, type decodeHeights } from './terrain-data.ts'
+import { DEPTH, latLonToXZ, TERRAIN_BBOX, WIDTH, type decodeHeights } from './terrain-data.ts'
 import * as THREE from './terrain-three.ts'
 import type { GroomingLayerData, Layers, RunStatus } from './zone-map-3d.tsx'
 
@@ -175,9 +175,10 @@ export function buildTrailMapTexture(
       ctx.globalAlpha = selected && !highlighted ? 0.35 : 1
       ctx.lineWidth = highlighted ? 4 : status === 'Not reported' ? 2 : 5.5
       ctx.setLineDash(status === 'Closed' ? [10, 11] : status === 'Not reported' ? [1, 6] : [])
-      if (slope && !highlighted && status !== 'Not reported') {
+      // A snow-coloured edge lifts the line off slope bands and dark forest.
+      if (!highlighted && status !== 'Not reported') {
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'
-        ctx.lineWidth = 9
+        ctx.lineWidth = slope ? 9 : 8
         ctx.stroke()
         ctx.lineWidth = 5.5
       }
@@ -209,4 +210,30 @@ export function buildTrailMapTexture(
   tex.anisotropy = 4
   tex.needsUpdate = true
   return tex
+}
+
+// Machine passes run along the centreline of each groomed section. Red and green
+// hold the direction of travel, alpha the width of the groomed snow.
+export function groomingTexture(grooming: GroomingLayerData | null, size: number) {
+  let canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  let ctx = canvas.getContext('2d')!
+  ctx.lineCap = 'round'
+  ctx.lineWidth = 0.034 / WIDTH * size
+  for (let [i, run] of SKI_RUNS.entries()) {
+    if (!grooming?.runs[i]?.groomed) continue
+    for (let j = 1; j < run.p.length; j++) {
+      let [ax, az] = latLonToXZ(...run.p[j - 1]!)
+      let [bx, bz] = latLonToXZ(...run.p[j]!)
+      let length = Math.hypot(bx - ax, bz - az)
+      if (!length) continue
+      let channel = (v: number) => Math.round((v / length * 0.5 + 0.5) * 255)
+      ctx.strokeStyle = `rgb(${channel(bx - ax)},${channel(bz - az)},0)`
+      ctx.beginPath()
+      ctx.moveTo((ax / WIDTH + 0.5) * size, (az / DEPTH + 0.5) * size)
+      ctx.lineTo((bx / WIDTH + 0.5) * size, (bz / DEPTH + 0.5) * size)
+      ctx.stroke()
+    }
+  }
+  return new THREE.CanvasTexture(canvas)
 }

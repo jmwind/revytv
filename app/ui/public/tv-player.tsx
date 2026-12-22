@@ -1,7 +1,7 @@
 import { css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { readPlaylist, SKI_FILMS } from './tv-playlist.ts'
+import { readPlaylist, SKI_FILMS, type Video } from './tv-playlist.ts'
 
 interface PlayerProps {
   editHref: string
@@ -10,6 +10,11 @@ interface PlayerProps {
   summer: boolean
   editing: boolean
   showTicker: boolean
+  code: string | null
+  canEdit: boolean
+  /** The playlist saved with a TV code, instead of this browser's own */
+  playlist: Video[] | null
+  enterCode: () => void
   toggleTicker: () => void
   editLayout: () => void
 }
@@ -134,7 +139,7 @@ const style = css({
 export function TvPlayer(handle: Handle<PlayerProps>) {
   let player: YTPlayer | null = null
   let { conditions, editHref, switchHref } = handle.props
-  let playlist = SKI_FILMS
+  let playlist = handle.props.playlist ?? SKI_FILMS
   let current = 0
   let failures = 0
   let ready = false
@@ -236,7 +241,7 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
   handle.queueTask(() => {
     if (handle.signal.aborted) return
     if (!conditions) {
-      playlist = readPlaylist()
+      playlist = handle.props.playlist ?? readPlaylist()
       let small = matchMedia('(max-width: 820px), (max-height: 480px)')
       if (small.matches) small.addEventListener('change', startPlayer, { once: true, signal: handle.signal })
       else startPlayer()
@@ -313,8 +318,18 @@ export function TvPlayer(handle: Handle<PlayerProps>) {
             </svg>
             Edit TV layout
           </button>
+          <button type="button" role="menuitem" mix={on('click', () => {
+            menuOpen = false
+            handle.update()
+            handle.props.enterCode()
+          })}>
+            <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none" aria-hidden="true">
+              <path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" />
+            </svg>
+            {handle.props.code ? 'Change TV code · ' + handle.props.code : 'Enter TV code'}
+          </button>
           <a href={switchHref} role="menuitem">{conditions ? 'Play YouTube videos' : 'Conditions only · no YouTube'}</a>
-          {!conditions ? <a data-rmx-document="" href={editHref} role="menuitem">Edit playlist</a> : null}
+          {!conditions && handle.props.canEdit ? <a data-rmx-document="" href={editHref} role="menuitem">Edit playlist</a> : null}
           {!conditions ? <div class="group">Play video</div> : null}
           {!conditions && playlist.map((video, i) => (
             <button key={video.id} type="button" role="menuitem" aria-current={i === current ? 'true' : undefined} mix={on('click', () => {

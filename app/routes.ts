@@ -1,4 +1,4 @@
-import { get, post, route } from 'remix/routes'
+import { get, post, put, route } from 'remix/routes'
 
 export const routes = route({
   assets: get('/assets/*path'),
@@ -23,6 +23,9 @@ export const routes = route({
     summerForecast: get('/summer-forecast'),
     calendarData: get('/calendar-data'),
     historical: get('/historical'),
+    tvScreen: get('/tv/:code'),
+    createTvScreen: post('/tv'),
+    updateTvScreen: put('/tv/:code'),
   }),
   // Old static-site URLs that people (and the living-room TV) have bookmarked.
   legacy: route({

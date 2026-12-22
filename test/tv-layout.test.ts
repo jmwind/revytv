@@ -63,7 +63,7 @@ describe('TV layout', () => {
     for (let conditions of [false, true]) {
       let html = await renderToString(jsx(TvBoard, {
         cams: WEBCAMS, conditions, summer: false, forecast: [], summerForecast: [], ticker: [], error: null,
-        editHref: '/tv?edit', switchHref: '/tv', snowReportHref: '/snow', summerForecastHref: '/summer',
+        editHref: '/tv?edit', switchHref: '/tv', code: null, screen: null, badCode: null, screenHref: '/api/tv', snowReportHref: '/snow', summerForecastHref: '/summer',
       }))
       assert.ok(html.includes('Edit TV layout'))
       assert.equal(html.includes('data-layer="summary"'), conditions)

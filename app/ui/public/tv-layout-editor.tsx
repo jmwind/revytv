@@ -1,7 +1,7 @@
 import { on, ref, type Handle } from 'remix/component'
 
 import { Snowflake } from './icons.tsx'
-import { boxStyle, saveLayout, TICKER_FIELDS, updateLayer, type Box, type Layer, type Layout } from './tv-layout.ts'
+import { boxStyle, TICKER_FIELDS, updateLayer, type Box, type Layer, type Layout } from './tv-layout.ts'
 import { editorStyle } from './tv-layout-style.ts'
 import { dragBox, fitStage, layoutPresets, nudge } from './tv-layout-tools.ts'
 
@@ -13,7 +13,10 @@ interface Props {
   cams: { id: string; name: string }[]
   summer: boolean
   change: (next: Layout) => void
-  close: (commit: boolean) => void
+  /** The TV code this browser already saves to */
+  code: string | null
+  save: (layout: Layout, asNew: boolean) => Promise<string>
+  close: (commit: boolean, code?: string) => void
 }
 
 const paths = {
@@ -54,6 +57,10 @@ export function LayoutEditor(handle: Handle<Props>) {
   let future: Layout[] = []
   let preview = false
   let error = ''
+  let saving = false
+  let savedCode = ''
+  let copied = false
+  let doneButton: HTMLButtonElement
   let area: HTMLDivElement
   let canvas: HTMLDivElement
   let size: HTMLOutputElement
@@ -109,15 +116,31 @@ export function LayoutEditor(handle: Handle<Props>) {
     apply(next)
   }
 
-  function save() {
+  async function save(asNew: boolean) {
+    if (saving) return
+    saving = true
+    error = ''
+    handle.update()
     try {
-      saveLayout(draft)
-    } catch {
-      error = 'Cannot save. Allow browser storage and try again.'
-      handle.update()
-      return
+      savedCode = await handle.props.save(draft, asNew)
+      copied = false
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : 'Could not save. Try again.'
     }
-    handle.props.close(true)
+    saving = false
+    if (handle.signal.aborted) return
+    handle.update()
+    if (savedCode) handle.queueTask(() => doneButton.focus())
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.origin + '/tv?' + savedCode)
+      copied = true
+    } catch {
+      copied = false
+    }
+    handle.update()
   }
 
   function showLayouts(value: boolean) {
@@ -210,6 +233,15 @@ export function LayoutEditor(handle: Handle<Props>) {
   }
 
   function keydown(event: KeyboardEvent) {
+    if (saving) return
+    if (savedCode) {
+      if (event.key === 'Escape') handle.props.close(true, savedCode)
+      else if (event.key.startsWith('Arrow')) {
+        let buttons = Array.from(doneButton.parentElement!.querySelectorAll('button'))
+        buttons[(buttons.findIndex(b => b === document.activeElement) + 1) % buttons.length]?.focus()
+      }
+      return
+    }
     if (event.key === 'Escape') {
       if (drag) finish(true)
       else if (preview) setPreview(false)
@@ -361,13 +393,13 @@ export function LayoutEditor(handle: Handle<Props>) {
   }
 
   return () => {
-    let { layers, defaults, close } = handle.props
+    let { layers, defaults, close, code } = handle.props
     let current = draft.layers.find(l => l.id === selected)!
     let camera = cams.some(c => c.id === selected)
     let patch = (values: Partial<Layer>) => edit(updateLayer(draft, selected, values))
     return (
       <div mix={editorStyle}>
-        <div hidden={preview}>
+        <div hidden={preview} inert={!!savedCode || saving}>
           <header>
             <h1><Snowflake size={23} />TV layout</h1>
             <i />
@@ -377,7 +409,10 @@ export function LayoutEditor(handle: Handle<Props>) {
             <button class="push" mix={on('click', () => setPreview(true))}>{icon('preview')} Preview</button>
             <i />
             <button mix={on('click', () => close(false))}>Cancel</button>
-            <button class="primary" mix={[ref(node => { saveButton = node }), on('click', save)]}>{icon('save')} Save layout</button>
+            {code ? <button title="Keep this code as it is and make another" mix={on('click', () => save(true))}>Save as new code</button> : null}
+            <button class="primary" mix={[ref(node => { saveButton = node }), on('click', () => save(false))]}>
+              {icon('save')} {saving ? 'Saving…' : code ? 'Save to ' + code : 'Save layout'}
+            </button>
           </header>
           <div class="area" mix={ref(node => { area = node })} />
           <div class={browsing ? 'canvas browsing' : 'canvas'} mix={ref(node => { canvas = node })}>
@@ -488,6 +523,21 @@ export function LayoutEditor(handle: Handle<Props>) {
             )}
           </aside>
         </div>
+        {savedCode ? (
+          <div class="saved">
+            <div role="dialog" aria-modal="true" aria-labelledby="saved-title">
+              <h2 id="saved-title">Your TV code</h2>
+              <strong>{savedCode}</strong>
+              <p>On the TV, open <b>{location.host}/tv?{savedCode}</b></p>
+              <p>Or open {location.host}/tv there and choose <b>Enter TV code</b> in the menu.</p>
+              <div class="actions">
+                <button mix={on('click', copyLink)}>{copied ? 'Link copied' : 'Copy link'}</button>
+                <button class="primary" mix={[ref(node => { doneButton = node }), on('click', () => close(true, savedCode))]}>Done</button>
+              </div>
+              <small>Save again in this browser to update the TV. Anyone with the code can open this layout and its playlist.</small>
+            </div>
+          </div>
+        ) : null}
         {preview ? (
           <button class="back" mix={[ref(node => { backButton = node }), on('click', () => setPreview(false))]}>
             Back to editing

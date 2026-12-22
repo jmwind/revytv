@@ -81,9 +81,24 @@ periods and details or select which winter readings scroll past. **Preview** sho
 full-size display. Escape leaves preview or cancels editing. Undo and redo work with the
 toolbar or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
 
-**Save layout** writes one layout to this browser's local storage, shared by regular and
-conditions-only TV mode. The playlist is separate. To start over, choose **Reset layout**
-and save. Cancel discards all edits since opening the editor.
+To start over, choose **Reset layout** and save. Cancel discards all edits since opening
+the editor.
+
+### TV codes
+
+**Save layout** keeps the layout in this browser and gives it a random four-digit code. On
+the TV, open `/tv?4821`, or open `/tv`, press OK for the menu and choose **Enter TV code**.
+The number pad works with a remote's arrows and OK. A code carries the layout, the playlist
+and whether it is conditions only.
+
+The browser that made a code can change it: **Save to 4821** updates it, and saving the
+playlist does too. A TV showing the code picks up changes within ten minutes. **Save as new
+code** leaves the first one alone, for a second screen. Editing a code made in another
+browser saves a copy under a new code. Clearing site data gives up the right to change a
+code, but the code keeps working.
+
+Codes are not private. Anyone who enters one sees its layout and playlist. A code is
+released after a year without being opened.
 
 ## Running locally
 

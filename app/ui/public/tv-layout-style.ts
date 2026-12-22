@@ -128,6 +128,18 @@ export const editorStyle = css({
   '& .check input': { width: '16px', height: '16px' },
   '& .show': { marginTop: '12px' },
   '& [role="alert"]': { background: 'var(--panel)', color: 'var(--down)', padding: '6px 10px' },
+  '& .saved': { position: 'absolute', inset: 0, zIndex: 3, display: 'grid', placeItems: 'center', background: 'rgb(5 8 12 / 0.6)' },
+  '& .saved > div': {
+    background: 'var(--panel)', border: '1px solid var(--rule)', borderRadius: 'var(--radius-m)',
+    width: 'min(440px, 90vw)', padding: '28px 32px', textAlign: 'center', fontSize: '16px', userSelect: 'text',
+  },
+  '& .saved h2': { justifyContent: 'center', margin: 0 },
+  '& .saved strong': { display: 'block', font: '600 92px/1.1 var(--font-cond)', letterSpacing: '0.06em', color: 'var(--route)' },
+  '& .saved p': { marginTop: '6px' },
+  '& .saved .actions': { display: 'flex', justifyContent: 'center', gap: '8px', margin: '20px 0 16px' },
+  '& .saved .actions button': { minHeight: '40px', minWidth: '120px' },
+  '& .saved .actions button:first-child': { background: 'var(--panel-2)' },
+  '& .saved small': { display: 'block', color: 'var(--ink-2)', fontSize: '13px', textWrap: 'balance' },
   '& .back': { position: 'absolute', right: '16px', top: '16px', background: 'var(--panel)' },
   '@media (max-width: 1050px), (max-height: 860px)': {
     '--bar': '52px', fontSize: '14px',

@@ -60,6 +60,8 @@ Redis keys (unchanged from the original site so history carries over):
 - `newsnow:YYYY-MM-DD` — `{ date, newSnow, recordedAt }`, high-water mark for the day.
 - `snow-report:cache` — the parsed report, 10-minute TTL.
 - `historical:snowfall` — the parsed historical tracker with `fetchedAt`; refetched after 12 hours.
+- `tv:<environment>:<code>` — a TV layout saved under four digits: `{ layout, playlist, conditions, owner }`,
+  where `owner` hashes the edit key held by the browser that made it. One-year TTL, renewed on each read.
 
 Day names map to dates in document order (`assignForecastDates`): "Today"/"Tonight" are the
 resort-local date; each weekday takes the next date on or after the running cursor. The resort's

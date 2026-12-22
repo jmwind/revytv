@@ -12,6 +12,9 @@ import { isSummerSeason } from '../server/season.ts'
 import { loadSeasonContext, type SeasonContext } from '../server/season-context.ts'
 import { getSnowReport, type SnowReport } from '../server/snow-report.ts'
 import { getSummerForecast, type SummerForecast } from '../server/summer-forecast.ts'
+import { screens } from '../server/tv-screens.ts'
+import { TV_CODE, type TvScreen } from '../ui/public/tv-screen.ts'
+import { allowTv } from './api-controller.ts'
 import { AboutPage } from './about-page.tsx'
 import { CalendarPage } from './calendar-page.tsx'
 import { loadShell, type Shell } from './document.tsx'
@@ -29,7 +32,7 @@ export interface Loaded<T> {
   error: string | null
 }
 
-async function attempt<T>(what: string, load: () => Promise<T>): Promise<Loaded<T>> {
+async function attempt<T>(what: string, load: () => Promise<T | null>): Promise<Loaded<T>> {
   try {
     return { value: await load(), error: null }
   } catch (error) {
@@ -104,10 +107,24 @@ export default createController(routes, {
     async tv(context) {
       let params = context.url.searchParams
       let season = params.has('winter') ? 'winter' : params.has('summer') ? 'summer' : ''
-      let tvHref = routes.tv.href() + (season ? '?' + season : '')
+      // `/tv?4821` is the short form to type on a TV. `/tv?code=4821` works too.
+      let code = params.get('code') ?? [...params.keys()].find(key => TV_CODE.test(key)) ?? null
+      let opened: Loaded<TvScreen> = { value: null, error: null }
+      if (code) {
+        opened = TV_CODE.test(code) ? await attempt('TV layout', async () => {
+          if (!(await allowTv(context.request, 'open'))) throw new Error('Too many tries')
+          return screens.open(code!)
+        }) : opened
+      }
+      // Keep a code that failed to load, so the TV can try it again by itself.
+      let badCode = code && !opened.value && !opened.error ? code.slice(0, 12) : null
+      if (badCode) code = null
+      let query = [season, code].filter(Boolean).join('&')
+      let tvHref = routes.tv.href() + (query ? '?' + query : '')
       let family = params.has('lem') || params.has('LEM')
       if (family || params.has('edit')) {
-        return context.render(<TvEditPage shell={await loadShell()} tvHref={tvHref} family={family} />, NO_STORE)
+        return context.render(<TvEditPage shell={await loadShell()} tvHref={tvHref} family={family}
+          code={code} playlist={opened.value?.playlist ?? null} />, NO_STORE)
       }
       let summer = season ? season === 'summer' : isSummerSeason()
       let [shell, report, summerForecast] = await Promise.all([
@@ -117,8 +134,9 @@ export default createController(routes, {
       ])
       return context.render(
         <TvPage shell={shell} summer={summer} report={report} summerForecast={summerForecast}
-          tvHref={tvHref} conditions={params.has('conditions')} />,
-        NO_STORE,
+          tvHref={tvHref} code={code} screen={opened.value} badCode={badCode}
+          conditions={params.has('conditions') || (!!opened.value?.conditions && !params.has('video'))} />,
+        badCode ? { ...NO_STORE, status: 404 } : NO_STORE,
       )
     },
 

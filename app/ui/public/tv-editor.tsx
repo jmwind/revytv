@@ -1,7 +1,8 @@
 import { clientEntry, css, on, ref, type Handle } from 'remix/component'
 
 import { Arrow, Close } from './icons.tsx'
-import { readPlaylist, savePlaylist, SKI_FILMS, youtubeId, type Video } from './tv-playlist.ts'
+import { isDefaultPlaylist, readPlaylist, savePlaylist, SKI_FILMS, youtubeId, type Video } from './tv-playlist.ts'
+import { ownCode, savePlaylistTo } from './tv-screen.ts'
 
 const BIKE_FILMS: Video[] = [
   { id: 'CPd9T_cZj7U', title: 'Best Jumps · Casey Brown' },
@@ -65,14 +66,19 @@ const style = css({
   },
 })
 
-export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: Handle<{ tvHref: string; family: Video[] }>) {
+export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: Handle<{
+  tvHref: string; family: Video[]; code: string | null; playlist: Video[] | null; screenHref: string
+}>) {
   let queue = SKI_FILMS
   let error = ''
   let form: HTMLFormElement
-  let { family, tvHref } = handle.props
+  let { family, tvHref, code, playlist, screenHref } = handle.props
+  let owned: string | null = null
+  let saving = false
 
   handle.queueTask(() => {
-    queue = readPlaylist()
+    queue = code ? playlist ?? SKI_FILMS : readPlaylist()
+    owned = ownCode(code)
     handle.update()
   })
 
@@ -103,17 +109,32 @@ export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: H
     handle.update()
   }
 
-  function save() {
+  async function save() {
+    if (saving) return
     let input = new FormData(form)
     if (input.get('video') || input.get('title')) {
       error = 'Add your video or clear the fields before saving.'
     } else {
+      saving = true
+      error = ''
+      handle.update()
       try {
-        savePlaylist(queue)
-        location.assign(tvHref)
-        return
+        if (!code) savePlaylist(queue)
+        if (code && !owned) error = 'Only the browser that made this TV code can change it.'
       } catch {
         error = 'Could not save. Allow site storage in this browser and try again.'
+      }
+      if (!error && owned) {
+        try {
+          await savePlaylistTo(screenHref, owned, isDefaultPlaylist(queue) ? null : queue)
+        } catch (caught) {
+          error = `TV code ${owned} was not updated. ` + (caught instanceof Error ? caught.message : 'Try again.')
+        }
+      }
+      saving = false
+      if (!error) {
+        location.assign(tvHref)
+        return
       }
     }
     handle.update()
@@ -143,7 +164,7 @@ export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: H
     return (
       <main mix={style}>
         <h1>TV playlist</h1>
-        <p>Videos loop in order, muted. Your playlist stays in this browser.</p>
+        <p>Videos loop in order, muted. {owned ? 'Saving also updates TV code ' + owned + '.' : 'Your playlist stays in this browser until you save a TV layout.'}</p>
         <div class="columns">
           <aside>
             <h2>Add a YouTube video</h2>
@@ -182,7 +203,7 @@ export const TvEditor = clientEntry(import.meta.url, function TvEditor(handle: H
         <footer>
           {error ? <span role="alert">{error}</span> : null}
           <a data-rmx-document="" href={tvHref}>Cancel</a>
-          <button class="save" disabled={!queue.length} mix={on('click', save)}>Save playlist</button>
+          <button class="save" disabled={!queue.length || saving} mix={on('click', save)}>Save playlist</button>
         </footer>
       </main>
     )

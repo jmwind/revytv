@@ -5,7 +5,10 @@ import { Arrow, Snowflake, WeatherIcon, summerKind, weatherKind } from './icons.
 import type { ForecastDayLite } from './forecast-strip.tsx'
 import { freezingShort, trendOf } from './format.ts'
 import { Sparkline } from './sparkline.tsx'
-import { boxStyle, defaultLayout, readLayout, saveLayout, updateLayer, type Layer } from './tv-layout.ts'
+import { boxStyle, defaultLayout, parseLayout, readLayout, saveLayout, updateLayer, type Layer, type Layout } from './tv-layout.ts'
+import { isDefaultPlaylist, readPlaylist, SKI_FILMS } from './tv-playlist.ts'
+import { loadScreen, ownCode, saveScreen, ScreenError, type TvScreen } from './tv-screen.ts'
+import { TvCodeEntry } from './tv-code-entry.tsx'
 import { TvPlayer } from './tv-player.tsx'
 import { bustCache } from './webcams.tsx'
 
@@ -24,6 +27,12 @@ export interface TickerItem {
 export interface TvBoardProps {
   editHref: string
   switchHref: string
+  /** The TV code in the address, and what it opened */
+  code: string | null
+  screen: TvScreen | null
+  /** A code that isn't in use */
+  badCode: string | null
+  screenHref: string
   conditions: boolean
   summer: boolean
   forecast: ForecastDayLite[]
@@ -167,7 +176,22 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
   let quote = ''
   let quoteVisible = true
 
+  // Pick up changes made to this TV code from the browser that owns it.
+  let refreshScreen = async (signal: AbortSignal) => {
+    let { code, screenHref } = handle.props
+    if (!code || Editor || entering) return
+    let next = await loadScreen(screenHref, code, signal).catch(() => null)
+    if (!next || signal.aborted || Editor || JSON.stringify(next) === JSON.stringify(screen)) return
+    if (!screen || next.conditions !== screen.conditions || JSON.stringify(next.playlist) !== JSON.stringify(screen.playlist)) {
+      location.reload()
+      return
+    }
+    screen = next
+    saved = layout = parseLayout(next.layout, defaults) ?? layout
+  }
+
   let refresh = async (signal: AbortSignal) => {
+    await refreshScreen(signal)
     try {
       if (handle.props.summer) {
         let res = await fetch(handle.props.summerForecastHref, { signal })
@@ -194,7 +218,8 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
   handle.queueTask(() => {
     if (handle.signal.aborted) return
     defaults = defaultLayout(handle.props.cams, handle.props.summer, innerWidth / innerHeight)
-    saved = layout = readLayout(defaults)
+    saved = layout = screen ? parseLayout(screen.layout, defaults) ?? defaults : readLayout(defaults)
+    owned = ownCode(handle.props.code)
     let small = matchMedia('(max-width: 820px), (max-height: 480px)')
     function syncScreen() {
       showCameras = !small.matches
@@ -230,10 +255,15 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
 
   let stage: HTMLDivElement
   let defaults = defaultLayout(handle.props.cams, handle.props.summer)
-  let saved = defaults
+  let { screen, badCode } = handle.props
+  let saved = screen?.layout ?? defaults
+  let entering = !!badCode
+  let entryError = badCode ? `No TV layout uses ${badCode}. Check the code and try again.` : ''
+  /** The code this browser saves to */
+  let owned: string | null = null
   let layout = saved
   let Editor: typeof import('./tv-layout-editor.tsx').LayoutEditor | undefined
-  let notice = ''
+  let notice = handle.props.code && !screen ? `Could not open TV code ${handle.props.code}. Trying again soon.` : ''
   let opening = false
 
   async function editLayout() {
@@ -252,10 +282,45 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
     }
   }
 
+  // Keep the layout here, and on the server under a code any TV can open.
+  async function saveTv(next: Layout, asNew: boolean) {
+    let { code, conditions, screenHref } = handle.props
+    let kept = false
+    if (!code) {
+      try {
+        saveLayout(next)
+        saved = next
+        kept = true
+      } catch {
+        // The code still carries the layout to the TV.
+      }
+    }
+    let playlist = code ? screen?.playlist ?? null : readPlaylist()
+    if (playlist && isDefaultPlaylist(playlist)) playlist = null
+    let full = { layout: next, playlist, conditions }
+    try {
+      let result = await saveScreen(screenHref, full, asNew ? null : owned, code)
+      if (result === code) screen = full
+      if (!code) owned = result
+      return result
+    } catch (caught) {
+      let reason = caught instanceof ScreenError ? caught.message : 'Could not save the TV code. Try again in a moment.'
+      throw new ScreenError((kept ? 'Saved in this browser only. ' : '') + reason)
+    }
+  }
+
+  function enterCode(open: boolean) {
+    entering = open
+    entryError = ''
+    handle.update()
+    if (!open) handle.queueTask(() => stage.querySelector<HTMLButtonElement>('[aria-label="TV menu"]')?.focus())
+  }
+
   function toggleTicker() {
     let tickerLayer = layout.layers.find(l => l.id === 'ticker')!
     layout = saved = updateLayer(layout, 'ticker', { visible: !tickerLayer.visible })
-    try {
+    // A TV showing a code keeps the shared layout. This only changes the visit.
+    if (!handle.props.code) try {
       saveLayout(layout)
       notice = ''
     } catch {
@@ -367,21 +432,28 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
       <div mix={style} data-editing={Editor ? '' : undefined}>
         <div class="tv-stage" data-conditions={conditions ? '' : undefined} mix={ref(node => { stage = node })}>
           <TvPlayer conditions={conditions} editHref={editHref} switchHref={switchHref} summer={summer}
-            editing={!!Editor} editLayout={editLayout} toggleTicker={toggleTicker}
+            editing={!!Editor || entering} code={handle.props.code} canEdit={!handle.props.code || !!owned}
+            playlist={screen ? screen.playlist ?? SKI_FILMS : null} enterCode={() => enterCode(true)} editLayout={editLayout} toggleTicker={toggleTicker}
             showTicker={layers.some(l => l.id === 'ticker' && l.visible)} />
           {layers.map(renderLayer)}
           {notice || error ? <div role="status" class="notice">{notice || 'Could not refresh: ' + error}</div> : null}
         </div>
         {Editor ? (
           <Editor stage={stage} layout={layout} defaults={defaults} layers={layers} cams={cams} summer={summer}
+            code={owned} save={saveTv}
             change={next => { layout = next; handle.update() }}
-            close={commit => {
+            close={(commit, code) => {
+              if (code && handle.props.code && code !== handle.props.code) {
+                location.assign('/tv?' + code)
+                return
+              }
               if (commit) saved = layout
               else layout = saved
               Editor = undefined
               handle.update()
             }} />
         ) : null}
+        {entering ? <TvCodeEntry screenHref={handle.props.screenHref} error={entryError} close={() => enterCode(false)} /> : null}
       </div>
     )
   }

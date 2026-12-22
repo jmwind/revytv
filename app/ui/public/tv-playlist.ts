@@ -41,12 +41,20 @@ export function youtubeId(input: string): string | null {
   return candidate && VIDEO_ID.test(candidate) ? candidate : null
 }
 
+export function validPlaylist(videos: unknown): videos is Video[] {
+  return Array.isArray(videos) && videos.length > 0 &&
+    videos.every(v => typeof v?.id === 'string' && VIDEO_ID.test(v.id) && typeof v.title === 'string' && v.title.trim()) &&
+    new Set(videos.map(v => v.id)).size === videos.length
+}
+
+export function isDefaultPlaylist(videos: Video[]) {
+  return JSON.stringify(videos) === JSON.stringify(SKI_FILMS)
+}
+
 export function readPlaylist(): Video[] {
   try {
     let videos: unknown = JSON.parse(localStorage.getItem(PLAYLIST_KEY) ?? 'null')
-    if (Array.isArray(videos) && videos.length > 0 &&
-      videos.every(v => typeof v?.id === 'string' && VIDEO_ID.test(v.id) && typeof v.title === 'string' && v.title.trim()) &&
-      new Set(videos.map(v => v.id)).size === videos.length) return videos
+    if (validPlaylist(videos)) return videos
   } catch {
     // A blocked store or a damaged entry must not stop a wall display.
   }
@@ -54,6 +62,6 @@ export function readPlaylist(): Video[] {
 }
 
 export function savePlaylist(videos: Video[]) {
-  if (JSON.stringify(videos) === JSON.stringify(SKI_FILMS)) localStorage.removeItem(PLAYLIST_KEY)
+  if (isDefaultPlaylist(videos)) localStorage.removeItem(PLAYLIST_KEY)
   else localStorage.setItem(PLAYLIST_KEY, JSON.stringify(videos))
 }

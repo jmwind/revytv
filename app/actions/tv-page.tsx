@@ -8,6 +8,8 @@ import { Nav } from '../ui/nav.tsx'
 import { Snowflake } from '../ui/public/icons.tsx'
 import { TvBoard, tickerItems } from '../ui/public/tv-board.tsx'
 import { TvEditor } from '../ui/public/tv-editor.tsx'
+import type { Video } from '../ui/public/tv-playlist.ts'
+import type { TvScreen } from '../ui/public/tv-screen.ts'
 import { WEBCAMS } from '../ui/public/webcams.tsx'
 import type { Loaded } from './controller.tsx'
 import { Document, type Shell } from './document.tsx'
@@ -15,6 +17,9 @@ import { Document, type Shell } from './document.tsx'
 export interface TvPageProps {
   shell: Shell
   tvHref: string
+  code: string | null
+  screen: TvScreen | null
+  badCode: string | null
   conditions: boolean
   summer: boolean
   report: Loaded<SnowReport>
@@ -67,12 +72,15 @@ const familyVideos = [
   { id: 'IRwZN2JvtYc', title: 'Heli skiing in New Zealand · 2013' },
 ]
 
-export function TvEditPage(handle: Handle<{ shell: Shell; tvHref: string; family: boolean }>) {
+export function TvEditPage(handle: Handle<{
+  shell: Shell; tvHref: string; family: boolean; code: string | null; playlist: Video[] | null
+}>) {
   return () => (
     <Document shell={handle.props.shell} path="/tv" title="Edit TV playlist · Truflake" head={<meta name="robots" content="noindex" />}>
       <div class="page">
         <Nav current="tv" />
-        <TvEditor tvHref={handle.props.tvHref} family={handle.props.family ? familyVideos : []} />
+        <TvEditor tvHref={handle.props.tvHref} family={handle.props.family ? familyVideos : []}
+          code={handle.props.code} playlist={handle.props.playlist} screenHref={routes.api.createTvScreen.href()} />
       </div>
     </Document>
   )
@@ -81,15 +89,20 @@ export function TvEditPage(handle: Handle<{ shell: Shell; tvHref: string; family
 // TV: muted ski video, four cameras, the forecast on a scrim, and a ticker. Designed for a wall.
 export function TvPage(handle: Handle<TvPageProps>) {
   return () => {
-    let { shell, summer, report, summerForecast, tvHref, conditions } = handle.props
+    let { shell, summer, report, summerForecast, tvHref, conditions, code, screen, badCode } = handle.props
     let query = tvHref + (tvHref.includes('?') ? '&' : '?')
     let r = report.value
     return (
-      <Document shell={shell} path="/tv" title="TV · Truflake" bodyClass="tv" description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
+      <Document shell={shell} path="/tv" title="TV · Truflake" bodyClass="tv" head={code ? <meta name="robots" content="noindex" /> : undefined}
+        description="Watch Revelstoke webcams, mountain conditions and the alpine forecast on a big screen.">
         <main mix={style} aria-label="TV">
           <TvBoard
             editHref={query + 'edit'}
-            switchHref={conditions ? tvHref : query + 'conditions'}
+            switchHref={conditions ? (screen?.conditions ? query + 'video' : tvHref) : screen?.conditions ? tvHref : query + 'conditions'}
+            code={code}
+            screen={screen}
+            badCode={badCode}
+            screenHref={routes.api.createTvScreen.href()}
             conditions={conditions}
             summer={summer}
             forecast={
@@ -123,7 +136,7 @@ export function TvPage(handle: Handle<TvPageProps>) {
           <div class="small-screen">
             <Snowflake size={40} />
             <h1>TV wants a big screen</h1>
-            <p>Open TV on a large screen for Revelstoke webcams and the forecast. Playlists stay in the browser where you save them.</p>
+            <p>Open TV on a large screen for Revelstoke webcams and the forecast. Have a TV code? Open this page on the TV and choose Enter TV code in the menu.</p>
             <a data-rmx-document="" href={query + 'edit'}>Edit playlist</a>
             <a data-rmx-document="" class="back" href={routes.home.href()}>Open the dashboard</a>
           </div>

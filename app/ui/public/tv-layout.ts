@@ -78,29 +78,44 @@ export function readLayout(defaults: Layout): Layout {
     if (!saved) return localStorage.getItem('truflake-tv-ticker') === 'hidden'
       ? updateLayer(defaults, 'ticker', { visible: false }) : defaults
 
-    let { layers, forecast, ticker } = JSON.parse(saved) as Layout
+    return parseLayout(JSON.parse(saved), defaults) ?? defaults
+  } catch {
+    return defaults
+  }
+}
+
+// Check a layout from storage or another browser, keeping only known fields.
+export function parseLayout(value: unknown, defaults: Layout): Layout | null {
+  try {
+    let { layers, forecast, ticker } = value as Layout
     if (!Array.isArray(layers) || layers.length !== defaults.layers.length ||
-      !defaults.layers.every(d => layers.some(l => l.id === d.id))) return defaults
-    for (let layer of layers) {
+      !defaults.layers.every(d => layers.some(l => l.id === d.id))) return null
+    let clean = layers.map((layer) => {
       if (![layer.x, layer.y, layer.w, layer.h, layer.opacity, layer.radius].every(Number.isFinite) ||
-        typeof layer.visible !== 'boolean' || typeof layer.label !== 'boolean') return defaults
-      Object.assign(layer, fitBox(layer, layer.id), {
+        typeof layer.visible !== 'boolean' || typeof layer.label !== 'boolean') throw Error('Invalid layer')
+      let { id, visible, label } = layer
+      return {
+        id, visible, label, ...fitBox(layer, id),
         opacity: clamp(layer.opacity, 10, 100), radius: clamp(layer.radius, 0, 48),
-      })
-    }
-    if (!['Fade', 'Panel', 'Clear'].includes(forecast.style) || !Number.isInteger(forecast.periods) ||
+      }
+    })
+    let { style, icons, trends, freezing, color, quote } = forecast
+    if (!['Fade', 'Panel', 'Clear'].includes(style) || !Number.isInteger(forecast.periods) ||
       !Number.isInteger(forecast.rows) ||
-      ![forecast.icons, forecast.trends, forecast.freezing, forecast.color, forecast.quote].every(v => typeof v === 'boolean') ||
-      !Array.isArray(ticker.fields) || !Number.isFinite(ticker.shade) || !Number.isFinite(ticker.seconds)) return defaults
+      ![icons, trends, freezing, color, quote].every(v => typeof v === 'boolean') ||
+      !Array.isArray(ticker.fields) || !Number.isFinite(ticker.shade) || !Number.isFinite(ticker.seconds)) return null
     let fields = TICKER_FIELDS.filter(field => ticker.fields.includes(field))
-    if (!fields.length) return defaults
+    if (!fields.length) return null
     return {
-      layers,
-      forecast: { ...forecast, periods: clamp(forecast.periods, 1, 10), rows: clamp(forecast.rows, 1, 4) },
+      layers: clean,
+      forecast: {
+        style, icons, trends, freezing, color, quote,
+        periods: clamp(forecast.periods, 1, 10), rows: clamp(forecast.rows, 1, 4),
+      },
       ticker: { fields, seconds: clamp(ticker.seconds, 10, 120), shade: clamp(ticker.shade, 0, 100) },
     }
   } catch {
-    return defaults
+    return null
   }
 }
 

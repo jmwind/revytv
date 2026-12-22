@@ -25,6 +25,14 @@ export interface Placement {
   size: number
   glyphs: Glyph[]
   mark: { x: number; y: number } | null
+  /** Where the middle of the name is pinned to the mountain */
+  anchor: { x: number; y: number }
+  /** Set in a straight line because the run bends too sharply here */
+  straight?: boolean
+  /** Readable while the map moves, but worth placing again once it stops */
+  strained?: boolean
+  /** Turned past vertical, so the letters need to run the other way */
+  over?: boolean
 }
 
 export interface NameView {
@@ -68,22 +76,30 @@ export function namedPaths(grid: Ground): NamedPath[] {
 const STEP = 4
 type Line = { x: number[]; y: number[]; from: number[] }
 
+function project({ points }: NamedPath, at: number, { matrix: m, width, height }: NameView) {
+  let i = Math.max(0, Math.min(points.length / 3 - 2, Math.floor(at)))
+  let t = at - i
+  let [x, y, z] = [0, 1, 2].map(k => points[i * 3 + k]! + (points[i * 3 + 3 + k]! - points[i * 3 + k]!) * t) as [number, number, number]
+  let w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!
+  return w < 0.03 ? null : {
+    x: ((m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w * 0.5 + 0.5) * width,
+    y: (0.5 - (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w * 0.5) * height,
+  }
+}
+
 // Follow the run across the screen in even steps, then round its corners so
 // letters lean gently through them. Split it wherever it leaves the view.
 function screenLines(path: NamedPath, view: NameView): Line[] {
-  let { matrix: m, width, height } = view
   let lines: Line[] = []
   let line: Line | null = null
   let lastX = 0, lastY = 0, carry = 0
   for (let i = 0; i < path.points.length / 3; i++) {
-    let x = path.points[i * 3]!, y = path.points[i * 3 + 1]!, z = path.points[i * 3 + 2]!
-    let w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!
-    let sx = ((m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w * 0.5 + 0.5) * width
-    let sy = (0.5 - (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w * 0.5) * height
-    if (w < 0.03 || sx < -20 || sy < -20 || sx > width + 20 || sy > height + 20) {
+    let spot = project(path, i, view)
+    if (!spot || spot.x < -20 || spot.y < -20 || spot.x > view.width + 20 || spot.y > view.height + 20) {
       line = null
       continue
     }
+    let { x: sx, y: sy } = spot
     if (!line) {
       lines.push(line = { x: [sx], y: [sy], from: [i] })
       carry = 0
@@ -150,8 +166,9 @@ function textWidth(text: string, view: NameView) {
 }
 
 // Set the name centred on one point of the line, or give up where the line is
-// too short or bends too sharply to read.
-function setAlong(path: NamedPath, line: Line, center: number, length: number, view: NameView, flipped?: boolean) {
+// too short or bends too sharply to read. A name already showing passes the
+// way it runs, and is always set so the caller can judge it.
+function setAlong(path: NamedPath, line: Line, center: number, length: number, view: NameView, held?: boolean) {
   let { size } = view
   let start = center - length / 2
   let end = (line.x.length - 1) * STEP
@@ -163,15 +180,12 @@ function setAlong(path: NamedPath, line: Line, center: number, length: number, v
     return [line.x[i]! + (line.x[i + 1]! - line.x[i]!) * t, line.y[i]! + (line.y[i + 1]! - line.y[i]!) * t]
   }
   let [ax, ay] = point(start), [bx, by] = point(start + length)
-  // Read left to right. Steep names read down the hill, and keep their
-  // direction until clearly past vertical so they don't flip back and forth.
+  // Read left to right. Steep names read down the hill.
   let steep = Math.abs(bx - ax) < length * 0.2
-  let flip = steep ? flipped ?? by < ay : bx < ax
+  let flip = held ?? (steep ? by < ay : bx < ax)
 
-  // Names already showing may bend further, so they don't come and go.
-  let ease = flipped === undefined ? 1 : 1.5
   let glyphs: Glyph[] = []
-  let previous: number | null = null, bend = 0
+  let previous: number | null = null, bend = 0, sharpest = 0
   let along = MARK * size
   for (let char of path.label) {
     let advance = (view.advance(char) + GAP) * size
@@ -182,7 +196,7 @@ function setAlong(path: NamedPath, line: Line, center: number, length: number, v
     let angle = flip ? Math.atan2(y0 - y1, x0 - x1) : Math.atan2(y1 - y0, x1 - x0)
     if (previous !== null) {
       let change = Math.abs(turn(previous, angle))
-      if (change > 0.38 * ease) return null
+      sharpest = Math.max(sharpest, change)
       bend += change
     }
     previous = angle
@@ -190,9 +204,9 @@ function setAlong(path: NamedPath, line: Line, center: number, length: number, v
     glyphs.push({ char, x, y, angle })
     along += advance
   }
-  if (bend > 1.5 * ease) return null
+  if (held === undefined && (sharpest > 0.38 || bend > 1.5)) return null
   let [x, y] = point(flip ? start + length - size * 0.4 : start + size * 0.4)
-  return { flip, glyphs, mark: { x, y }, bend }
+  return { flip, glyphs, mark: { x, y }, bend, sharpest, lean: (bx - ax) / length * (flip ? -1 : 1) }
 }
 
 type Spot = { x: number; y: number; r: number }
@@ -205,8 +219,12 @@ function spots(glyphs: Glyph[], mark: Placement['mark'], size: number): Spot[] {
 
 function clear(list: Spot[], taken: Spot[], view: NameView, room = 1) {
   return list.every(({ x, y, r }) => x > r && y > r && x < view.width - r && y < view.height - r
-    && view.obstacles.every(b => x < b.left - r || x > b.right + r || y < b.top - r || y > b.bottom + r)
-    && taken.every(t => (t.x - x) ** 2 + (t.y - y) ** 2 > ((t.r + r) * room) ** 2))
+    && view.obstacles.every(b => x < b.left - r || x > b.right + r || y < b.top - r || y > b.bottom + r))
+    && apartFrom(list, taken, room)
+}
+
+function apartFrom(list: Spot[], taken: Spot[], room: number) {
+  return list.every(({ x, y, r }) => taken.every(t => (t.x - x) ** 2 + (t.y - y) ** 2 > ((t.r + r) * room) ** 2))
 }
 
 function unseen(path: NamedPath, at: number, view: NameView) {
@@ -214,35 +232,108 @@ function unseen(path: NamedPath, at: number, view: NameView) {
   return view.hidden?.(path.points[i]!, path.points[i + 1]!, path.points[i + 2]!) ?? false
 }
 
-function centerLine(line: Line, at: number) {
-  let best = 0
-  for (let i = 1; i < line.from.length; i++) {
-    if (Math.abs(line.from[i]! - at) < Math.abs(line.from[best]! - at)) best = i
+// The stretch of run under a name, measured outwards from the point it is
+// pinned to. Nothing here depends on the rest of the run or the edge of the
+// view, so the letters glide with the mountain instead of shifting in steps.
+function around(path: NamedPath, at: number, half: number, view: NameView) {
+  let anchor = project(path, at, view)
+  if (!anchor) return null
+  let reach = Math.round(view.size * 1.5 / STEP)
+  let count = Math.ceil(half / STEP) + 4 * reach + 2
+  let last = path.points.length / 3 - 1
+  let sides = [-1, 1].map((way) => {
+    let x = [anchor.x], y = [anchor.y]
+    let px = anchor.x, py = anchor.y, walked = 0
+    let i = way > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1
+    for (; i >= 0 && i <= last && x.length <= count; i += way) {
+      let spot = project(path, i, view)
+      if (!spot) break
+      let gap = Math.hypot(spot.x - px, spot.y - py)
+      while (gap && x.length <= count && x.length * STEP <= walked + gap) {
+        let t = (x.length * STEP - walked) / gap
+        x.push(px + (spot.x - px) * t)
+        y.push(py + (spot.y - py) * t)
+      }
+      walked += gap
+      px = spot.x
+      py = spot.y
+    }
+    return { x, y, length: walked }
+  }) as [Side, Side]
+  // Past the end of a run, carry on in the direction it was heading.
+  for (let [side, other] of [[sides[0], sides[1]], [sides[1], sides[0]]] as const) {
+    let n = side.x.length - 1, back = Math.min(n, 5)
+    let dx = side.x[n]! - side.x[n - back]!, dy = side.y[n]! - side.y[n - back]!
+    if (!back) {
+      let k = Math.min(5, other.x.length - 1)
+      dx = anchor.x - other.x[k]!
+      dy = anchor.y - other.y[k]!
+    }
+    let d = Math.hypot(dx, dy) || 1
+    for (let j = 1; side.x.length <= count; j++) {
+      side.x.push(side.x[n]! + dx / d * STEP * j)
+      side.y.push(side.y[n]! + dy / d * STEP * j)
+    }
   }
-  return best * STEP
+  let [before, after] = sides
+  let x = soften([...before.x.slice(1).reverse(), ...after.x], reach)
+  let y = soften([...before.y.slice(1).reverse(), ...after.y], reach)
+  // Space it evenly from the middle out.
+  let left = evenly({ x: x.slice(0, count + 1).reverse(), y: y.slice(0, count + 1).reverse(), from: Array(count + 1).fill(0) })
+  let right = evenly({ x: x.slice(count), y: y.slice(count), from: Array(count + 1).fill(0) })
+  return {
+    anchor, center: (left.x.length - 1) * STEP,
+    line: { x: [...left.x.slice(1).reverse(), ...right.x], y: [...left.y.slice(1).reverse(), ...right.y], from: [] },
+    covered: Math.min(half, before.length) + Math.min(half, after.length),
+  }
 }
+type Side = { x: number[]; y: number[]; length: number }
 
-// Re-set a name already on the map, holding its place on the run.
+// Re-set a name already on the map, pinned to its place on the run.
 export function follow(old: Placement, view: NameView): Placement | null {
-  let { path, at } = old
-  if (path.area) return setArea(path, view)
-  let line = screenLines(path, view).find(l => l.from[0]! <= at && l.from.at(-1)! >= at)
-  if (!line) return null
+  let { path, at, flip } = old
+  if (path.area) return setArea(path, view, old)
   let length = textWidth(path.label, view) + MARK * view.size
-  let set = setAlong(path, line, centerLine(line, at), length, view, old.flip)
-  return set && { path, at, size: view.size, flip: set.flip, glyphs: set.glyphs, mark: set.mark }
+  let run = around(path, at, length / 2, view)
+  if (!run || run.covered < length * 0.45) return null
+  let { anchor, line, center } = run
+  let set = setAlong(path, line, center, length, view, flip)
+  if (!set) return null
+  // Rather than fold around a hairpin, straighten out until it opens again.
+  let ease = old.straight ? 0.75 : 1
+  let straight = set.sharpest > 0.5 * ease || set.bend > 2 * ease
+  if (straight) {
+    let [a, b] = [center - length / 2, center + length / 2].map(d => Math.round(d / STEP)) as [number, number]
+    let dx = line.x[b]! - line.x[a]!, dy = line.y[b]! - line.y[a]!
+    let d = Math.hypot(dx, dy) || 1
+    let n = Math.ceil(length / 2 / STEP) + 4
+    let steps = Array.from({ length: n * 2 + 1 }, (_, i) => (i - n) * STEP)
+    let flat = { x: steps.map(s => anchor.x + dx / d * s), y: steps.map(s => anchor.y + dy / d * s), from: [] }
+    set = setAlong(path, flat, n * STEP, length, view, flip)!
+  }
+  return {
+    path, at, flip, size: view.size, glyphs: set.glyphs, mark: set.mark, anchor, straight,
+    strained: straight || run.covered < length * 0.9 || set.lean < -0.25, over: set.lean < -0.35,
+  }
 }
 
 // Glades have no single line to follow. Stack the words in their middle.
-function setArea(path: NamedPath, view: NameView): Placement | null {
+function setArea(path: NamedPath, view: NameView, old?: Placement): Placement | null {
   let size = view.size * 0.92
   let small = { ...view, size }
-  let [line, ...rest] = screenLines(path, view)
-  if (!line || rest.length) return null
-  let left = Math.min(...line.x), right = Math.max(...line.x)
-  let top = Math.min(...line.y), bottom = Math.max(...line.y)
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  for (let i = 0; i < path.points.length / 3; i++) {
+    let spot = project(path, i, view)
+    if (!spot) return null
+    left = Math.min(left, spot.x)
+    right = Math.max(right, spot.x)
+    top = Math.min(top, spot.y)
+    bottom = Math.max(bottom, spot.y)
+  }
+  let anchor = { x: (left + right) / 2, y: (top + bottom) / 2 }
   let rows = [path.label]
-  if (textWidth(path.label, small) > (right - left) * 0.7 && path.label.includes(' ')) {
+  let stack = old ? old.glyphs.some(g => g.y !== old.glyphs[0]!.y) : textWidth(path.label, small) > (right - left) * 0.7
+  if (stack && path.label.includes(' ')) {
     // Break at the space nearest the middle.
     let middle = path.label.length / 2, cut = 0
     for (let i = 0; i < path.label.length; i++) {
@@ -251,18 +342,29 @@ function setArea(path: NamedPath, view: NameView): Placement | null {
     rows = [path.label.slice(0, cut), path.label.slice(cut + 1)]
   }
   let widths = rows.map(row => textWidth(row, small))
-  if (Math.max(...widths) > (right - left) * 0.95 || rows.length * size * 1.2 > bottom - top) return null
+  let fill = Math.max(Math.max(...widths) / ((right - left) * 0.95), rows.length * size * 1.2 / (bottom - top))
+  if (fill > (old ? 1.5 : 1)) return null
   let glyphs: Glyph[] = []
   for (let [r, row] of rows.entries()) {
-    let x = (left + right - widths[r]!) / 2
-    let y = (top + bottom) / 2 + (r - (rows.length - 1) / 2) * size * 1.08
+    let x = anchor.x - widths[r]! / 2
+    let y = anchor.y + (r - (rows.length - 1) / 2) * size * 1.08
     for (let char of row) {
       let advance = (view.advance(char) + GAP) * size
       glyphs.push({ char, x: x + advance / 2, y, angle: 0 })
       x += advance
     }
   }
-  return { path, at: path.points.length / 6, flip: false, size, glyphs, mark: null }
+  return { path, at: path.points.length / 6, flip: false, size, glyphs, mark: null, anchor, strained: fill > 1.2 }
+}
+
+// Whether a name on a moving map has stopped working: gone from view, behind
+// the mountain, or run into a name that was there first.
+function lost(next: Placement, taken: Spot[], view: NameView) {
+  let list = spots(next.glyphs, next.mark, next.size)
+  return list.every(({ x, y }) => x < 0 || y < 0 || x > view.width || y > view.height)
+    || !apartFrom(list, taken, 0.62)
+    || view.obstacles.some(b => list.filter(({ x, y }) => x > b.left && x < b.right && y > b.top && y < b.bottom).length > list.length / 3)
+    || unseen(next.path, next.at, view)
 }
 
 // Choose which names fit. Names already showing keep their place, then the
@@ -270,7 +372,7 @@ function setArea(path: NamedPath, view: NameView): Placement | null {
 export function placeNames(paths: NamedPath[], view: NameView, shown: Placement[] = []): Placement[] {
   let placed: Placement[] = []
   let taken: Spot[] = []
-  let kept = new Map(shown.map(p => [p.path, p]))
+  let kept = new Map(shown.map((p, i) => [p.path, { old: p, i }]))
   function accept(next: Placement) {
     placed.push(next)
     taken.push(...spots(next.glyphs, next.mark, next.size))
@@ -287,13 +389,14 @@ export function placeNames(paths: NamedPath[], view: NameView, shown: Placement[
     return { path, lines, length: Math.max(0, ...lines.map(l => l.x.length * STEP)) }
   })
   let rank = (path: NamedPath) => path.name === view.selected ? 0 : kept.has(path) ? 1 : path.area ? 3 : 2
-  queue.sort((a, b) => rank(a.path) - rank(b.path) || b.length - a.length)
+  queue.sort((a, b) => rank(a.path) - rank(b.path)
+    || (kept.get(a.path)?.i ?? 0) - (kept.get(b.path)?.i ?? 0) || b.length - a.length)
 
   for (let { path, lines } of queue) {
-    let old = kept.get(path)
+    let old = kept.get(path)?.old
     if (path.area || old) {
       let next = old ? follow(old, view) : setArea(path, view)
-      if (next && (old || apart(next)) && !unseen(path, next.at, view)
+      if (next && !next.strained && (old || apart(next)) && !unseen(path, next.at, view)
         && clear(spots(next.glyphs, next.mark, next.size), taken, view, old ? 0.72 : 1)) {
         accept(next)
         continue
@@ -311,22 +414,30 @@ export function placeNames(paths: NamedPath[], view: NameView, shown: Placement[
         let center = length / 2 + (tries === 1 ? room / 2 : room * i / (tries - 1))
         let set = setAlong(path, line, center, length, view)
         if (!set) continue
-        let at = line.from[Math.round(center / STEP)]!
+        let u = center / STEP, i0 = Math.min(line.from.length - 2, Math.floor(u))
+        let at = line.from[i0]! + (line.from[i0 + 1]! - line.from[i0]!) * (u - i0)
         options.push({
-          next: { path, at, flip: set.flip, size: view.size, glyphs: set.glyphs, mark: set.mark },
+          next: { path, at, flip: set.flip, size: view.size, glyphs: set.glyphs, mark: set.mark, anchor: { x: 0, y: 0 } },
           // Straight stretches read best, then the middle of the run.
           cost: set.bend + Math.abs(center / total - 0.5) * 0.9,
         })
       }
     }
     options.sort((a, b) => a.cost - b.cost)
-    let found = options.find(({ next }) => apart(next)
-      && clear(spots(next.glyphs, next.mark, next.size), taken, view) && !unseen(path, next.at, view))
-    if (found) accept(found.next)
+    for (let option of options) {
+      let next = follow(option.next, view)
+      if (next && !next.strained && apart(next) && clear(spots(next.glyphs, next.mark, next.size), taken, view)
+        && !unseen(path, next.at, view)) {
+        accept(next)
+        break
+      }
+    }
   }
   return placed
 }
 
+// How long the map must be still before names are placed afresh, in ms
+const REST = 250
 const INK = '#0c1a2c'
 const SNOW = 'rgba(255, 255, 255, .94)'
 const COLORS = { green: '#16803c', blue: '#1769c2', black: '#10151d', double: '#10151d' }
@@ -403,28 +514,55 @@ export function createRunNames(canvas: HTMLCanvasElement, grid: Ground) {
     return made
   }
 
-  type Shown = { now: Placement; alpha: number; leaving: boolean }
+  // The letters' places around the pinned point, in units of the type size.
+  // They ease towards where the run puts them, so nothing ever snaps.
+  type Shown = { now: Placement; shape: number[]; alpha: number; leaving: boolean; trouble: number }
   let marks: Shown[] = []
-  let settled = 0, dirty = false, lastDraw = 0
+  let checked = 0, movedAt = 0, dirty = false, lastDraw = 0
   let point = new THREE.Vector3()
+
+  function shapeOf({ glyphs, mark, anchor, size }: Placement) {
+    return [...glyphs, ...(mark ? [{ ...mark, angle: 0 }] : [])]
+      .flatMap(({ x, y, angle }) => [(x - anchor.x) / size, (y - anchor.y) / size, angle])
+  }
+
+  function show(now: Placement, alpha: number) {
+    marks.push({ now, shape: shapeOf(now), alpha, leaving: false, trouble: 0 })
+  }
+
+  // Returns true while the letters are still on their way.
+  function ease(mark: Shown, share: number) {
+    let goal = shapeOf(mark.now), far = 0
+    mark.shape = mark.shape.map((from, i) => {
+      let gap = i % 3 === 2 ? turn(from, goal[i]!) : goal[i]! - from
+      far = Math.max(far, Math.abs(gap))
+      return from + gap * share
+    })
+    return far * (1 - share) > 0.01
+  }
 
   function draw(scale: number, selected: string) {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    for (let { now: { path, glyphs, mark, size, flip }, alpha } of marks) {
+    for (let { now: { path, glyphs, mark, size, anchor }, shape, alpha } of marks) {
       ctx.globalAlpha = alpha * (selected && path.name !== selected ? 0.4 : 1)
-      let { image, cell } = sheet(Math.round(size * 2) / 2, scale)
+      // Draw from the next half size up and scale to fit, so type grows smoothly.
+      let ready = Math.ceil(size * 2) / 2
+      let { image, cell } = sheet(ready, scale)
+      let k = size / ready
       for (let row of [0, 1]) {
-        for (let { char, x, y, angle } of glyphs) {
+        for (let [i, { char }] of glyphs.entries()) {
           if (char === ' ') continue
-          let cos = Math.cos(angle), sin = Math.sin(angle)
-          ctx.setTransform(cos, sin, -sin, cos, x * scale, y * scale)
+          let angle = shape[i * 3 + 2]!
+          let cos = Math.cos(angle) * k, sin = Math.sin(angle) * k
+          ctx.setTransform(cos, sin, -sin, cos, (anchor.x + shape[i * 3]! * size) * scale, (anchor.y + shape[i * 3 + 1]! * size) * scale)
           ctx.drawImage(image, letters.indexOf(char) * cell, row * cell, cell, cell, -cell / 2, -cell / 2, cell, cell)
         }
       }
       if (mark) {
+        let i = glyphs.length * 3
         ctx.setTransform(scale, 0, 0, scale, 0, 0)
-        drawMark(ctx, mark, size, path.difficulty)
+        drawMark(ctx, { x: anchor.x + shape[i]! * size, y: anchor.y + shape[i + 1]! * size }, size, path.difficulty)
       }
     }
   }
@@ -435,7 +573,10 @@ export function createRunNames(canvas: HTMLCanvasElement, grid: Ground) {
     visible: boolean; selected: string; still: boolean; obstacles: () => Box[]
   }) {
     let { camera, width, height, visible, selected, still } = options
-    if (moved) dirty = true
+    if (moved) {
+      dirty = true
+      movedAt = now
+    }
     let elapsed = lastDraw ? Math.min(60, now - lastDraw) : 16
     let scale = Math.min(window.devicePixelRatio || 1, 2)
     if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
@@ -449,42 +590,54 @@ export function createRunNames(canvas: HTMLCanvasElement, grid: Ground) {
       advance: char => widths.get(char) ?? 0.5,
       hidden: (x, y, z) => grid.hidden(camera.position, point.set(x, y, z)),
     }
-    if (!visible) {
-      for (let mark of marks) mark.leaving = true
-    } else if (dirty && (!moved || now - settled > 400)) {
-      // Choose again now and then while moving, and once at rest.
-      view.obstacles = options.obstacles()
-      let next = placeNames(paths, view, marks.filter(m => !m.leaving).map(m => m.now))
-      let chosen = new Map(next.map(p => [p.path, p]))
+    // Every name rides along with the mountain, fading ones included.
+    if (dirty) {
       for (let mark of marks) {
-        let placement = chosen.get(mark.now.path)
-        // A name that has to jump along its run fades out and back in.
-        let jumped = placement && Math.abs(placement.at - mark.now.at) > 0.01
-        mark.leaving = mark.leaving || !placement || !!jumped
-        if (placement && !mark.leaving) {
-          mark.now = placement
-          chosen.delete(placement.path)
+        let next = follow(mark.now, view)
+        if (next) mark.now = next
+        else {
+          let anchor = project(mark.now.path, mark.now.at, view)
+          if (anchor) mark.now = { ...mark.now, anchor }
+          mark.leaving = true
         }
       }
-      for (let placement of chosen.values()) marks.push({ now: placement, alpha: still ? 1 : 0, leaving: false })
-      settled = now
-      dirty = moved
-    } else if (moved) {
-      for (let mark of marks) {
-        let placement = follow(mark.now, view)
-        if (placement) mark.now = placement
-        else mark.leaving = true
-      }
     }
-    if (moved) {
-      // Fading names still have to track the mountain beneath them.
-      for (let mark of marks) if (mark.leaving) mark.now = follow(mark.now, view) ?? mark.now
+    let staying = () => marks.filter(m => !m.leaving)
+    if (!visible) {
+      for (let mark of marks) mark.leaving = true
+    } else if (dirty && now - movedAt >= REST) {
+      // At rest: tidy up and fill the gaps.
+      view.obstacles = options.obstacles()
+      let chosen = new Map(placeNames(paths, view, staying().map(m => m.now)).map(p => [p.path, p]))
+      for (let mark of staying()) {
+        let next = chosen.get(mark.now.path)
+        // A name that has to move along its run fades out and back in.
+        if (next && Math.abs(next.at - mark.now.at) < 0.01 && next.flip === mark.now.flip) {
+          mark.now = next
+          chosen.delete(next.path)
+        } else mark.leaving = true
+      }
+      for (let next of chosen.values()) show(next, still ? 1 : 0)
+      dirty = false
+    } else if (dirty && now - checked > 120) {
+      // On the move, names stay pinned. Let go only of those in trouble for a
+      // while, and bring none in until the map stops, so nothing blinks.
+      checked = now
+      view.obstacles = options.obstacles()
+      let taken: Spot[] = []
+      for (let mark of staying()) {
+        if (mark.now.over || lost(mark.now, taken, view)) mark.trouble ||= now
+        else mark.trouble = 0
+        if (mark.trouble && now - mark.trouble > 240) mark.leaving = true
+        else taken.push(...spots(mark.now.glyphs, mark.now.mark, mark.now.size))
+      }
     }
     let fading = false
     for (let mark of marks) {
       let goal = mark.leaving ? 0 : 1
-      mark.alpha = still ? goal : mark.alpha + Math.sign(goal - mark.alpha) * Math.min(Math.abs(goal - mark.alpha), elapsed / (mark.leaving ? 130 : 240))
-      if (mark.alpha !== goal) fading = true
+      mark.alpha = still ? goal : mark.alpha + Math.sign(goal - mark.alpha) * Math.min(Math.abs(goal - mark.alpha), elapsed / (mark.leaving ? 200 : 280))
+      let easing = ease(mark, still ? 1 : 1 - Math.exp(-elapsed / 70))
+      if (mark.alpha !== goal || easing) fading = true
     }
     marks = marks.filter(m => m.alpha > 0 || !m.leaving)
     draw(scale, selected)

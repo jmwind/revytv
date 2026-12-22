@@ -235,7 +235,8 @@ The yearly calendar JSON endpoint remains available.
 
 Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status**
 when available. **Names** labels each run along its line, with the difficulty symbol
-first. More names appear as you zoom in, and glades are named in their middle.
+first. Names stay pinned to their runs while the map moves, then reset when it stops.
+More names appear as you zoom in, and glades are named in their middle.
 Names and difficulty were checked against the resort's 2026-27 winter trail map.
 **Zones** and **Slope 30°+** start off. Once half the map is visible,
 the flyover opens on the upper mountain with Ripper on the left and the

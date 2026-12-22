@@ -35,6 +35,8 @@ function decodeEntities(value: string): string {
 
 export function normalizeRunName(name: string): string {
   return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/^the\s+/, '')
     .replace(/[^a-z0-9]+/g, ' ')

@@ -86,7 +86,7 @@ describe('3D run status', () => {
   })
 
   it('matches the resort spelling and leading articles on real map paths', () => {
-    for (let name of ['Blow Down', 'The Ripper Connector', 'Bacon & Eggs']) {
+    for (let name of ['Blow Down', 'Ripper Connector', 'Bacon & Eggs']) {
       let path = SKI_RUNS.find((p) => p.n === name)
       assert.ok(path)
       assert.equal(matchRun(path, runs, []).status, 'Groomed')

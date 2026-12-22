@@ -33,7 +33,7 @@ function forestBytes(name: string) {
 }
 
 describe('Mount Mackenzie terrain', () => {
-  it('defaults to run status alone when available without rendering the run picker offscreen', async () => {
+  it('defaults to run status and names when available without rendering the run picker offscreen', async () => {
     let props: ZoneMap3DProps = {
       summary: '1 of 1 open', reportUrl: '/report',
       zones: [{ name: 'Subpeak', label: 'Open', state: 'open' }],
@@ -42,12 +42,12 @@ describe('Mount Mackenzie terrain', () => {
     async function checked(overrides: Partial<ZoneMap3DProps>) {
       let html = await renderToString(jsx(ZoneMap3D, { ...props, ...overrides }))
       assert.ok(!html.includes('<option'))
-      return Array.from(html.matchAll(/<input [^>]*checked[^>]*>([^<]+)/g), m => m[1])
+      return Array.from(html.matchAll(/<input [^>]*checked[^>]*>(?:<span>)?([^<]+)/g), m => m[1])
     }
-    assert.deepEqual(await checked({}), ['Run status'])
-    assert.deepEqual(await checked({ grooming: null }), ['None'])
-    assert.deepEqual(await checked({ zones: [] }), ['Run status'])
-    assert.deepEqual(await checked({ grooming: null, zones: [] }), ['None'])
+    assert.deepEqual(await checked({}), ['Run status', 'Names'])
+    assert.deepEqual(await checked({ grooming: null }), ['None', 'Names'])
+    assert.deepEqual(await checked({ zones: [] }), ['Run status', 'Names'])
+    assert.deepEqual(await checked({ grooming: null, zones: [] }), ['None', 'Names'])
   })
 
   it('builds the original terrain triangles without UVs and supports on-demand slope normals', () => {

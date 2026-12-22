@@ -234,7 +234,10 @@ The yearly calendar JSON endpoint remains available.
 ## Mount Mackenzie in 3D
 
 Open [Terrain & alpine zones](http://localhost:3000/#terrain) to see **Run status**
-when available. **Zones** and **Slope 30°+** start off. Once half the map is visible,
+when available. **Names** labels each run along its line, with the difficulty symbol
+first. More names appear as you zoom in, and glades are named in their middle.
+Names and difficulty were checked against the resort's 2026-27 winter trail map.
+**Zones** and **Slope 30°+** start off. Once half the map is visible,
 the flyover opens on the upper mountain with Ripper on the left and the
 Revelation Gondola on the right. The camera holds that zoom through repeating
 72-second laps around Mount Mackenzie, highlighting 12 runs and areas.

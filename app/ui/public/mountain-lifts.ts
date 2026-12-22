@@ -320,23 +320,85 @@ export function createLifts(grid: Ground, lite = false) {
   }
   update(0)
 
-  // Project the animated silhouettes from the sun onto the existing snow
-  // shader. No second terrain pass or shadow work when the camera alone moves.
-  let lightView = new THREE.OrthographicCamera(-4.2, 4.2, 4.2, -4.2, 0.1, 20)
+  // Both shadow maps look down from the sun and the snow shader blends them.
+  // Towers and cables never move, so theirs is drawn once with smooth edges.
+  // Frame just the lifts and runs, for the finest detail the maps can hold.
+  let lightView = new THREE.OrthographicCamera(-1.45, 2.55, 2.4, -1.6, 0.1, 20)
   lightView.position.copy(sun.position)
   lightView.lookAt(0, 0, 0)
   lightView.updateMatrixWorld()
   let projection = new THREE.Matrix4().multiplyMatrices(lightView.projectionMatrix, lightView.matrixWorldInverse)
-  let resolution = lite ? 512 : 2048
+  let resolution = lite ? 1024 : 2048
+  let fixedShadow = new THREE.WebGLRenderTarget(resolution, resolution, { depthBuffer: false, samples: 4 })
   let shadow = new THREE.WebGLRenderTarget(resolution, resolution, { depthBuffer: false })
+
+  // A chair is only a few texels wide, so its bars would flash on and off as it
+  // crosses the grid. Cast one soft shape per figure instead, always wider than
+  // a texel, so it glides.
+  let casters = new THREE.Group()
+  let spot = new THREE.PlaneGeometry(2, 2)
+  function follow(mesh: THREE.InstancedMesh, center: [number, number, number], half: [number, number]) {
+    let soft = new THREE.ShaderMaterial({
+      // Carriers turn at each end, so their shapes can face either way.
+      side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: {
+        uCenter: { value: new Vector3(...center) }, uHalf: { value: new THREE.Vector2(...half) },
+        uTexel: { value: 4 / resolution },
+      },
+      vertexShader: `
+        uniform vec3 uCenter;
+        uniform vec2 uHalf;
+        uniform float uTexel;
+        varying vec2 vSpot;
+        varying float vStrength;
+        void main() {
+          mat4 toSun = viewMatrix * instanceMatrix;
+          vec2 across = (toSun * vec4(uHalf.x, 0., 0., 0.)).xy;
+          vec2 tall = (toSun * vec4(0., uHalf.y, 0., 0.)).xy;
+          float w = max(length(across), .00001), h = max(length(tall), .00001);
+          vec2 grown = vec2(w, h) * 1.1 + uTexel * 1.3;
+          vSpot = position.xy;
+          vStrength = sqrt(min(1., w * h / (grown.x * grown.y) * 2.));
+          vec4 at = toSun * vec4(uCenter, 1.);
+          at.xy += position.x * across / w * grown.x + position.y * tall / h * grown.y;
+          gl_Position = projectionMatrix * at;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vSpot;
+        varying float vStrength;
+        void main() {
+          gl_FragColor = vec4(0., 0., 0., vStrength * (1. - smoothstep(.4, 1., length(vSpot))));
+        }
+      `,
+    })
+    let caster = new THREE.InstancedMesh(spot, soft, mesh.count)
+    caster.instanceMatrix = mesh.instanceMatrix
+    caster.frustumCulled = false
+    casters.add(caster)
+  }
+  for (let { mesh, cars } of fleets) {
+    follow(mesh, [0, -0.05 * modelScale, 0], cars[0]!.paint === null
+      ? [0.036 * modelScale, 0.021 * modelScale] : [0.023 * modelScale, 0.025 * modelScale])
+  }
+
+  let fixed = false
   function castShadows(renderer: THREE.WebGLRenderer) {
+    if (!fixed) {
+      renderer.setRenderTarget(fixedShadow)
+      renderer.render(infrastructure, lightView)
+      fixed = true
+    }
     renderer.setRenderTarget(shadow)
-    renderer.render(group, lightView)
+    renderer.render(casters, lightView)
     renderer.setRenderTarget(null)
   }
 
   function dispose() {
     shadow.dispose()
+    fixedShadow.dispose()
+    spot.dispose()
+    for (let caster of casters.children as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]) caster.material.dispose()
     glass.map?.dispose()
     glass.dispose()
     infrastructure.geometry.dispose()
@@ -346,5 +408,7 @@ export function createLifts(grid: Ground, lite = false) {
     }
     material.dispose()
   }
-  return { group, update, castShadows, shadow: shadow.texture, projection, dispose }
+  return {
+    group, update, follow, castShadows, shadow: shadow.texture, fixedShadow: fixedShadow.texture, projection, dispose,
+  }
 }

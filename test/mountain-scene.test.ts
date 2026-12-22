@@ -212,6 +212,13 @@ describe('Mount Mackenzie terrain', () => {
     }
     let before = fleets.map(mesh => mesh.instanceMatrix.array.slice())
     lifts.update(0.5)
+    // Every shadow must land inside the map drawn from the sun.
+    for (let fleet of fleets) for (let i = 0; i < fleet.count; i++) {
+      let at = new Matrix4()
+      fleet.getMatrixAt(i, at)
+      let spot = new Vector3().setFromMatrixPosition(at).applyMatrix4(lifts.projection)
+      assert.ok(Math.max(Math.abs(spot.x), Math.abs(spot.y)) < 0.98)
+    }
     for (let [index, fleet] of fleets.entries()) {
       for (let i = 0; i < fleet.count; i++) {
         let matrix = new Matrix4()

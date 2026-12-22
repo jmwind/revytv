@@ -150,7 +150,7 @@ export function createFog(grid: ReturnType<typeof decodeHeights>, lite: boolean,
 
 export async function createMountain(
   data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture, groom: THREE.Texture,
-  lifts: { shadow: THREE.Texture; projection: THREE.Matrix4 },
+  lifts: { shadow: THREE.Texture; fixedShadow: THREE.Texture; projection: THREE.Matrix4 },
 ) {
   let texture = (image: ImageBitmap | HTMLImageElement) => {
     let t = new THREE.Texture(image)
@@ -164,7 +164,7 @@ export async function createMountain(
   let valley = texture(data.valley)
   let uniforms = {
     uLocal: { value: local }, uValley: { value: valley }, uOverlay: { value: overlay },
-    uLiftShadow: { value: lifts.shadow }, uLightView: { value: lifts.projection },
+    uLiftShadow: { value: lifts.shadow }, uFixedShadow: { value: lifts.fixedShadow }, uLightView: { value: lifts.projection },
     uSlope: { value: false }, uSlopeMap: { value: null as THREE.Texture | null },
     uBakedSlope: { value: false }, uFocus: { value: 6.8 },
     uGroom: { value: groom }, uTrees: { value: Number(!!data.forest) },
@@ -188,7 +188,7 @@ export async function createMountain(
     fragmentShader: `
       ${atmosphere}
       ${noiseShader}
-      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow, uSlopeMap, uGroom;
+      uniform sampler2D uLocal, uValley, uOverlay, uLiftShadow, uFixedShadow, uSlopeMap, uGroom;
       uniform float uTrees;
       varying vec2 vShadow;
       uniform bool uSlope, uBakedSlope;
@@ -265,7 +265,11 @@ export async function createMountain(
             float groomed = pass.a*snow*(1.-smoothstep(1.6,3.4,away));
             c *= 1. + groomed*((step(.5,fract(lane*.5))-.5)*.04 - smoothstep(.88,1.,edgeOfPass)*.075 + ribs*.05);
           }
-          c *= 1. - vec3(.46,.36,.20)*texture2D(uLiftShadow, vShadow).a*(.25+.75*lit);
+          // Average four taps so thin cable shadows don't break into beads.
+          vec2 texel = vec2(.75,-.75)*${data.lite ? '1./1024.' : '1./2048.'};
+          float fixedShade = (texture2D(uFixedShadow, vShadow+texel.xx).a + texture2D(uFixedShadow, vShadow+texel.xy).a
+            + texture2D(uFixedShadow, vShadow+texel.yx).a + texture2D(uFixedShadow, vShadow+texel.yy).a)*.25;
+          c *= 1. - vec3(.46,.36,.20)*max(texture2D(uLiftShadow, vShadow).a, fixedShade)*(.25+.75*lit);
           if (uBakedSlope) {
             vec4 band = texture2D(uSlopeMap, uv);
             c = mix(c, band.rgb, band.a);

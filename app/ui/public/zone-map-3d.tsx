@@ -756,6 +756,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let skiers = createSkiers(grid, grooming?.runs, lite)
       // Reuse the lift lighting and shadow pass.
       lifts.group.add(skiers.mesh)
+      lifts.follow(skiers.mesh, [0, 0.5, 0], [0.24, 0.5])
       await pause()
       let groomTex = groomingTexture(grooming, lite ? 1024 : 2048)
       let terrain = await createMountain(data, trailTex, groomTex, lifts)
@@ -1250,7 +1251,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
         let touring = flying && !paused && (inFocus || isFullscreen)
         let animate = motion && (!flying || touring)
-        let advance = animate && (touring || needsRender || now - lastMotionFrame >= (lite ? 80 : 49))
+        let advance = animate && (touring || needsRender || now - lastMotionFrame >= (lite ? 49 : 30))
         if (advance || touring) {
           let dt = lastMotionFrame ? Math.min(100, now - lastMotionFrame) / 1000 : 0
           lastMotionFrame = now
@@ -1287,7 +1288,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           needsRender = true
         }
 
-        // Limit idle animation updates to 12 fps on phones and 20 on desktop. Only recompute the camera and
+        // Limit idle animation updates to 20 fps on phones and 30 on desktop. Only recompute the camera and
         // DOM labels when the view itself changes, including during a tour.
         if (advance) {
           lifts.update(motionTime, figureZoom)

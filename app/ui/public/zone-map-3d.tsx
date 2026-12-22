@@ -2,7 +2,8 @@ import type * as THREE from './terrain-three.ts'
 import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle, RemixNode } from 'remix/component'
 
-import { latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
+import { fitSnapshot, MountainLoader, snapshotStyle, whenIdle } from './mountain-loader.tsx'
+import { breather, latLonToXZ, loadMountain, useLiteTerrain, type Network } from './terrain-data.ts'
 import type { Drop } from './ski-free.ts'
 import type { TourHighlight } from './run-tour.ts'
 import { ChevronRight } from './icons.tsx'
@@ -67,9 +68,13 @@ const style = css({
     background: 'var(--panel-2)',
   },
   '& .preview': {
-    position: 'absolute', inset: 0, background: 'var(--panel-2) url(/terrain/preview-lite.webp?v=2) center / cover',
-    display: 'grid', placeItems: 'center',
+    position: 'absolute', inset: 0, display: 'grid', placeItems: 'center',
+    transition: 'opacity .45s ease-out',
+    ...snapshotStyle,
   },
+  // The still matches the first 3D frame, so it can dissolve into it.
+  '& .preview.done': { opacity: 0, pointerEvents: 'none' },
+  '& .preview.done > *': { display: 'none' },
   '& .preview button': {
     fontFamily: 'var(--font-mono)', fontSize: '11px', padding: '6px 10px',
     background: 'var(--panel)', color: 'var(--ink)',
@@ -588,6 +593,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   }
   let controlsEl: HTMLDivElement | undefined
   let canvasEl: HTMLCanvasElement | undefined
+  let previewEl: HTMLDivElement | undefined
   let compassEl: SVGSVGElement | undefined
   let resetView: (() => void) | null = null
   let flying = false
@@ -610,6 +616,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let gameError = false
   let loading = true
   let unavailable = false
+  let dissolved = false
   let retry: (() => void) | null = null
   let slopeState: 'idle' | 'loading' | 'error' = 'idle'
   const defaults: Layers = {
@@ -631,6 +638,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let toggleFullscreenFn: (() => void) | null = null
   let zoomByFn: ((factor: number) => void) | null = null
 
+  // Phones fix the stage height, so a wrapping legend extends the panel.
+  function panelHeight(stage: number) {
+    let fixedStage = !isFullscreen && window.matchMedia('(max-width: 720px)').matches
+    return fixedStage ? stage + 36 : sectionEl?.clientHeight ?? stage
+  }
+
   handle.queueTask(() => {
     if (handle.signal.aborted || !stageEl || !canvasEl) return
 
@@ -644,14 +657,22 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       handle.update()
     }
 
-    // Start the small terrain requests alongside the renderer, and only
-    // once the map is on screen. Keep the preview on failure.
-    async function prepare() {
+    if (previewEl) fitSnapshot(previewEl, panelHeight(stageEl.clientHeight))
+
+    function code() {
       return Promise.all([
-        loadMountain(handle.signal, lite), import('./terrain-three.ts'),
+        import('./terrain-three.ts'),
         import('./mountain-scene.ts'), import('./mountain-lifts.ts'), import('./run-tour.ts'),
         import('./mountain-skiers.ts'), import('./mackenzie-terrain.ts'), import('./terrain-trails.ts'),
       ])
+    }
+    // Fetch the terrain alongside the renderer. Keep the still on failure.
+    async function prepare() {
+      let [data, modules] = await Promise.all([
+        loadMountain(handle.signal, lite, async (...forest) => (await import('./mountain-forest.ts')).plantStands(...forest)),
+        code(),
+      ])
+      return [data, ...modules] as const
     }
     function load() {
       prepare().then(init).catch((error) => {
@@ -666,16 +687,35 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       handle.update()
       load()
     }
-    let start = new IntersectionObserver((entries) => {
-      // A sliver at the fold should not fetch 4 MB.
-      if (entries[entries.length - 1]!.intersectionRatio < 0.15) return
+    let started = false
+    let intent = new AbortController()
+    function begin() {
+      if (started || handle.signal.aborted) return
+      started = true
       start.disconnect()
+      intent.abort()
       load()
+    }
+    let start = new IntersectionObserver((entries) => {
+      // A sliver at the fold should not fetch 3 MB.
+      if (entries[entries.length - 1]!.intersectionRatio >= 0.15) begin()
     }, { threshold: 0.15 })
     start.observe(stageEl)
-    handle.signal.addEventListener('abort', () => start.disconnect())
+    // The 150 KB phone set can come early. The full set waits for the first
+    // sign of scrolling, which still beats the visitor to the map.
+    whenIdle(() => {
+      if (lite) begin()
+      else void code().catch(() => {})
+    }, handle.signal)
+    for (let type of ['scroll', 'wheel', 'touchmove', 'keydown']) {
+      window.addEventListener(type, begin, { passive: true, signal: intent.signal })
+    }
+    handle.signal.addEventListener('abort', () => {
+      start.disconnect()
+      intent.abort()
+    })
 
-    function init([
+    async function init([
       data, THREE, mountain, { createLifts }, tourModule, { createSkiers }, { ZONE_COORDS },
       { buildTrailMapTexture, fillRunPicker, groomingTexture, nearestRun, runView },
     ]: Awaited<ReturnType<typeof prepare>>) {
@@ -708,16 +748,37 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let trailTex = buildTrailMapTexture(statusColors, isDark, layers, grooming, selected)
       let slopeTex: THREE.Texture | undefined
+      // Set up in short steps, checking that the page is still open.
+      let pause = breather(0)
+      await pause()
       let lifts = createLifts(grid, lite)
+      await pause()
       let skiers = createSkiers(grid, grooming?.runs, lite)
       // Reuse the lift lighting and shadow pass.
       lifts.group.add(skiers.mesh)
-      lifts.castShadows(renderer)
+      await pause()
       let groomTex = groomingTexture(grooming, lite ? 1024 : 2048)
-      let terrain = createMountain(data, trailTex, groomTex, lifts)
+      let terrain = await createMountain(data, trailTex, groomTex, lifts)
       let terrainMesh = terrain.mountain
       scene.add(terrain.sky, terrainMesh, terrain.region, terrain.fog, lifts.group)
       if (terrain.forest) scene.add(terrain.forest.group)
+      // Compile shaders and upload images before the first draw, not during it.
+      await renderer.compileAsync(scene, camera)
+      for (let image of [terrain.uniforms.uLocal, terrain.uniforms.uValley]) {
+        await pause()
+        renderer.initTexture(image.value)
+      }
+      await pause()
+      if (handle.signal.aborted || !stageEl || !canvasEl) {
+        terrain.dispose()
+        lifts.dispose()
+        skiers.dispose()
+        trailTex.dispose()
+        groomTex.dispose()
+        renderer.dispose()
+        return
+      }
+      lifts.castShadows(renderer)
 
       let zoneWorldPoints = new Map<string, THREE.Vector3>()
       for (let [name, coord] of Object.entries(ZONE_COORDS)) {
@@ -1250,6 +1311,10 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           if (loading) {
             loading = false
             handle.update()
+            setTimeout(() => {
+              dissolved = true
+              if (!handle.signal.aborted) handle.update()
+            }, 500)
           }
         }
         if (needsRender) {
@@ -1278,10 +1343,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let h = Math.max(1, Math.round(rect.height))
         let toolbarBottom = controlsEl ? controlsEl.offsetTop + controlsEl.offsetHeight : 0
         stageSize = { w, h, toolbarBottom }
-        let fixedStage = !isFullscreen && window.matchMedia('(max-width: 720px)').matches
-        let panelHeight = fixedStage ? h + 36 : sectionEl?.clientHeight ?? h
-        let lens = mountainLens(w, h, panelHeight)
-        home = overview(lens.portrait, panelHeight)
+        let panel = panelHeight(h)
+        let lens = mountainLens(w, h, panel)
+        home = overview(lens.portrait, panel)
         if (atHome) {
           cur = { ...home, target: home.target.clone() }
           goal = { ...home, target: home.target.clone() }
@@ -1551,11 +1615,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
               : null}
           </div>
 
-          {loading || unavailable ? (
-            <div class="preview">
+          {loading || unavailable || !dissolved ? (
+            <div class={loading || unavailable ? 'preview' : 'preview done'} mix={ref((node) => (previewEl = node))}>
               {unavailable ? (
                 <button type="button" mix={on('click', () => retry?.())}>Retry 3D map</button>
-              ) : null}
+              ) : <MountainLoader />}
             </div>
           ) : null}
           <svg class="compass" width="44" height="44" viewBox="0 0 44 44" aria-label="North" mix={ref((node) => (compassEl = node))}>

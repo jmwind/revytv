@@ -2,7 +2,8 @@ import * as THREE from './terrain-three.ts'
 
 import { atmosphere, noiseShader } from './mountain-air.ts'
 import { createForest } from './mountain-forest.ts'
-import { DEPTH, EXTENT, RELIEF, WIDTH, type decodeHeights, type loadMountain } from './terrain-data.ts'
+import { panelLens } from './mountain-view.ts'
+import { breather, DEPTH, EXTENT, RELIEF, WIDTH, type decodeHeights, type loadMountain } from './terrain-data.ts'
 
 export function terrainGeometry(heights: Float32Array, size: number, outer: boolean) {
   let scale = outer ? EXTENT : 1
@@ -147,7 +148,7 @@ export function createFog(grid: ReturnType<typeof decodeHeights>, lite: boolean,
   return fog
 }
 
-export function createMountain(
+export async function createMountain(
   data: Awaited<ReturnType<typeof loadMountain>>, overlay: THREE.Texture, groom: THREE.Texture,
   lifts: { shadow: THREE.Texture; projection: THREE.Matrix4 },
 ) {
@@ -287,10 +288,13 @@ export function createMountain(
       }
     `,
   })
+  let pause = breather()
   let mountain = new THREE.Mesh(terrainGeometry(data.grid.resort, data.grid.resortCells, false), material)
   let region = new THREE.Mesh(terrainGeometry(data.grid.region, data.grid.regionCells, true), material)
   let sky = createSky()
-  let forest = data.forest && createForest(data.forest, data.grid, data.valley, data.lite, uniforms.uOverlay, uniforms.uFocus, uniforms.uLocal)
+  await pause()
+  let forest = data.forest && await createForest(data.forest, data.lite, uniforms.uOverlay, uniforms.uFocus, uniforms.uLocal)
+  await pause()
   let fog = createFog(data.grid, data.lite, uniforms.uFocus)
   function dispose() {
     forest?.dispose()
@@ -331,18 +335,8 @@ export function overview(portrait: boolean, panelHeight = 640): View {
 // Base the lens and initial framing on the entire panel. A wrapping legend
 // should crop the edges of the viewport without changing magnification.
 export function mountainLens(width: number, height: number, panelHeight: number) {
-  let referenceHeight = Math.max(1, panelHeight - 36)
-  let aspect = width / referenceHeight
-  let degrees = THREE.MathUtils.clamp(52 - 8 * aspect, 34, 43)
-  // Leave at least 34 degrees horizontally even on a tall fullscreen phone.
-  let focalLength = Math.min(
-    referenceHeight / (2 * Math.tan(THREE.MathUtils.degToRad(degrees / 2))),
-    width / (2 * Math.tan(THREE.MathUtils.degToRad(17))),
-  )
-  return {
-    portrait: aspect < 1.28,
-    fov: THREE.MathUtils.radToDeg(2 * Math.atan(height / (2 * focalLength))),
-  }
+  let { portrait, focal } = panelLens(width, panelHeight)
+  return { portrait, fov: THREE.MathUtils.radToDeg(2 * Math.atan(height / (2 * focal))) }
 }
 
 export const MIN_ZOOM_DIST = 0.8

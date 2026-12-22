@@ -1,7 +1,7 @@
 import * as THREE from './terrain-three.ts'
 
 import { atmosphere } from './mountain-air.ts'
-import { DEPTH, EXTENT, SUN, WIDTH, type decodeHeights } from './terrain-data.ts'
+import { breather, DEPTH, EXTENT, SUN, WIDTH, type decodeHeights } from './terrain-data.ts'
 
 type Ground = ReturnType<typeof decodeHeights>
 
@@ -17,7 +17,7 @@ function sequence(seed: number) {
 
 // Each byte pair is one lidar crown: where it stands in its cell, how tall it is
 // and how much sun reaches it. Phones get height and sun, and a hashed position.
-export function plantForest(bytes: Uint8Array, grid: Ground, lite: boolean) {
+export async function plantForest(bytes: Uint8Array, grid: Ground, lite: boolean) {
   let cells = lite ? LITE_FOREST_CELLS : FOREST_CELLS
   let count = cells * cells
   if (bytes.length !== count * (lite ? 1 : 2)) throw new Error('Unexpected forest size')
@@ -25,7 +25,9 @@ export function plantForest(bytes: Uint8Array, grid: Ground, lite: boolean) {
   let random = sequence(2251)
   let groves: number[][] = Array.from({ length: blocks * blocks }, () => [])
   let span = lite ? 1 : SPAN
+  let pause = breather()
   for (let i = 0; i < count; i++) {
+    if (i % 4096 === 0) await pause()
     let info = bytes[lite ? i : count + i]!
     let size = info >> 2
     if (!size) continue
@@ -40,15 +42,19 @@ export function plantForest(bytes: Uint8Array, grid: Ground, lite: boolean) {
     // Sun and species share one number: the integer part and a 0-1 remainder.
     groves[block]!.push(x, grid.surfaceHeight(x, z), z, height, (info & 3) + random() * 0.98)
   }
-  return groves.filter(g => g.length).map(g => {
+  let shuffled: Float32Array[] = []
+  for (let g of groves) {
+    if (!g.length) continue
+    await pause()
     // Shuffle so that drawing the first part of a grove thins it evenly.
     let n = g.length / 5
     for (let i = n - 1; i > 0; i--) {
       let j = Math.floor(random() * (i + 1))
       for (let k = 0; k < 5; k++) [g[i * 5 + k], g[j * 5 + k]] = [g[j * 5 + k]!, g[i * 5 + k]!]
     }
-    return new Float32Array(g)
-  })
+    shuffled.push(new Float32Array(g))
+  }
+  return shuffled
 }
 
 // Four conifers, narrow like the subalpine firs and hemlocks on Mackenzie. Red
@@ -107,7 +113,7 @@ function firs() {
 
 // Carry the forest over to the neighbouring slopes. The regional winter image
 // already separates dark stands from snow, so this needs no further download.
-function plantNeighbours(photo: CanvasImageSource, grid: Ground) {
+async function plantNeighbours(photo: CanvasImageSource, grid: Ground) {
   let size = 1024
   let canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
@@ -119,7 +125,9 @@ function plantNeighbours(photo: CanvasImageSource, grid: Ground) {
   let groves: number[][] = Array.from({ length: blocks * blocks }, () => [])
   let half = reach * WIDTH
   let steps = Math.floor(2 * half / spacing)
+  let pause = breather()
   for (let i = 0; i < steps; i++) {
+    await pause()
     for (let j = 0; j < steps; j++) {
       let x = -half + (i + random()) * spacing, z = -half + (j + random()) * spacing
       let away = Math.max(Math.abs(x) / WIDTH, Math.abs(z) / DEPTH)
@@ -139,7 +147,13 @@ function plantNeighbours(photo: CanvasImageSource, grid: Ground) {
   return groves.filter(g => g.length).map(g => new Float32Array(g))
 }
 
-export function createForest(bytes: Uint8Array, grid: Ground, valley: CanvasImageSource, lite: boolean, overlay: { value: THREE.Texture }, focus: { value: number }, photo: { value: THREE.Texture }) {
+export async function plantStands(bytes: Uint8Array, grid: Ground, valley: CanvasImageSource, lite: boolean) {
+  let stands = await plantForest(bytes, grid, lite)
+  if (!lite) stands.push(...await plantNeighbours(valley, grid))
+  return stands
+}
+
+export async function createForest(stands: Float32Array[], lite: boolean, overlay: { value: THREE.Texture }, focus: { value: number }, photo: { value: THREE.Texture }) {
   let group = new THREE.Group()
   let atlas = firs()
   // Phones draw one tree for several crowns, so each one covers more ground.
@@ -234,9 +248,10 @@ export function createForest(bytes: Uint8Array, grid: Ground, valley: CanvasImag
     -1.12, 0, 0, 1.12, 0, 0, 0, 1.24, 0,
     -1.12, 0, 1, 1.12, 0, 1, 0, 1.24, 1,
   ]), 3)
-  let stands = plantForest(bytes, grid, lite)
-  if (!lite) stands.push(...plantNeighbours(valley, grid))
-  let groves = stands.map(data => {
+  let pause = breather()
+  let groves: { geometry: THREE.InstancedBufferGeometry; total: number; mesh: THREE.Mesh }[] = []
+  for (let data of stands) {
+    await pause()
     let geometry = new THREE.InstancedBufferGeometry()
     geometry.setAttribute('position', corners)
     let buffer = new THREE.InstancedInterleavedBuffer(data, 5)
@@ -250,8 +265,8 @@ export function createForest(bytes: Uint8Array, grid: Ground, valley: CanvasImag
     geometry.boundingSphere = box.expandByScalar(0.05).getBoundingSphere(new THREE.Sphere())
     let mesh = new THREE.Mesh(geometry, material)
     group.add(mesh)
-    return { geometry, total, mesh }
-  })
+    groves.push({ geometry, total, mesh })
+  }
   let quality = 1
   // Thin distant groves, where crowns overlap within a pixel or two.
   function update(camera: THREE.Vector3) {

@@ -24,7 +24,7 @@ deltas.forEach((value, i) => bytes.writeInt16LE(value, i * 2))
 fs.writeFileSync(dir + 'mackenzie-lite.bin', zlib.gzipSync(bytes, {level: 9}))
 
 async function tile(name, width, quality, output) {
-  await sharp(dir + name + '.webp').resize(width).webp({quality, effort: 6}).toFile(dir + output + '.webp')
+  await sharp(dir + name + '.avif').resize(width).webp({quality, effort: 6}).toFile(dir + output + '.webp')
 }
 // Bake the same four bands as the desktop shader from the original normals.
 // A coarse phone grid alone would smooth away short, steep pitches.

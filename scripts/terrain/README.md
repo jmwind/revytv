@@ -29,7 +29,7 @@ npm install --prefix "$work" sharp@0.35.6
 NODE_PATH="$work/node_modules" node scripts/terrain/build.cjs "$work"
 mkdir -p "$work/baked"
 "$work/venv/bin/python" scripts/terrain/bake.py "$work" "$work/baked"
-cp "$work"/baked/*.webp "$work"/baked/forest*.bin public/terrain/
+cp "$work"/baked/*.avif "$work"/baked/forest*.bin public/terrain/
 NODE_PATH="$work/node_modules" node scripts/terrain/mobile.cjs
 npm test
 ```
@@ -54,11 +54,17 @@ height (upper 6 bits, 1.5 m steps, zero for no tree) and direct sun (lower 2 bit
 position within each cell. Each tree is one textured triangle, so the forest has its
 own limits in the tests, separate from the terrain mesh.
 
-`preview-lite.webp` is a 320-pixel capture of the map canvas at **Reset view** with
-layers off, saved at WebP quality 34. Retake it if the opening view changes.
+`snapshot-wide.avif`, `snapshot-tall.avif` and the tiny `preview-lite.webp` show the
+opening view while the 3D scene loads. Retake them whenever that view, the lifts or the
+imagery change, then raise their versions in `mountain-view.ts` and `mountain-loader.tsx`.
+With the site running and Chrome installed:
+
+```sh
+node scripts/terrain/snapshot.mjs http://localhost:3000
+```
 
 Browsers cache these files for seven days. After changing an image, raise the `?v=`
-number in `terrain-data.ts`, `terrain-panel.tsx` and `zone-map-3d.tsx`.
+number in `terrain-data.ts`. Browsers that cannot decode AVIF use the small WebP set.
 
 ## Small screens and slow networks
 

@@ -105,7 +105,7 @@ def develop(light, path, quality):
     x = np.clip(grey[..., None] + (x - grey[..., None]) * 1.2, 0, 1)
     x = np.where(x < 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
     image = Image.fromarray((np.clip(x, 0, 1) * 255 + 0.5).astype('u1'))
-    image.save(path, quality=quality, method=4)
+    image.save(path, quality=quality, speed=4, subsampling='4:2:0')
     return image
 
 
@@ -145,7 +145,7 @@ lit = shade(ground, facing, farsun, farsky)
 woods = shade(canopy, facing * 0.62 + 0.20, farsun * 0.86, farsky * 0.72) * NEEDLE_LIGHT
 light = mix(lit, woods * (1 + grain[..., None] * 0.5), trees[..., None])
 light = mix(light, np.array([0.035, 0.075, 0.105]), water[..., None])
-develop(light, out / 'selkirks.webp', 80)
+develop(light, out / 'selkirks.avif', 50)
 region_image = light
 print('region done')
 
@@ -198,7 +198,7 @@ def upscale(rgb):
 u = (np.arange(N) + 0.5) / N
 edge = np.minimum.outer(np.minimum(u, 1 - u), np.minimum(u, 1 - u))
 light = mix(upscale(region_image), light, (ramp(0, 0.02, edge) * nd.gaussian_filter(valid.astype('f4'), 6))[..., None])
-image = develop(light, out / 'mackenzie.webp', 66)
+image = develop(light, out / 'mackenzie.avif', 45)
 print('resort done')
 
 # One conifer per cell at the tallest crown inside it. Three planes: position in
@@ -233,5 +233,5 @@ def plant(cells, name):
 
 plant(682, 'forest.bin')
 plant(256, 'forest-lite.bin')
-for f in ('mackenzie.webp', 'selkirks.webp'):
+for f in ('mackenzie.avif', 'selkirks.avif'):
     print(f, (out / f).stat().st_size // 1024, 'KB')

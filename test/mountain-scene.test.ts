@@ -16,6 +16,7 @@ import { createLifts, liftCircuit } from '../app/ui/public/mountain-lifts.ts'
 import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { LAP, mountainTour, projectStop, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
+import { SNAPSHOTS, snapshotSize } from '../app/ui/public/mountain-view.ts'
 import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
@@ -87,22 +88,38 @@ describe('Mount Mackenzie terrain', () => {
     assert.throws(() => decodeHeights(new ArrayBuffer(12), true), /grid size/)
   })
 
-  it('keeps the full terrain download under 5 MB', () => {
+  it('keeps the full terrain download under 3 MB', () => {
     let bytes = packed.length + forestSize('forest')
     for (let tile of ['mackenzie', 'selkirks']) {
-      bytes += statSync(new URL(`../public/terrain/${tile}.webp`, import.meta.url)).size
+      bytes += statSync(new URL(`../public/terrain/${tile}.avif`, import.meta.url)).size
     }
-    assert.ok(bytes < 5_000_000)
+    assert.ok(bytes < 3_000_000)
   })
 
-  it('roots one single-triangle tree per lidar crown in the snow, within a separate budget', () => {
+  it('lines the opening still up with the first 3D frame', () => {
+    for (let name of ['wide', 'tall']) {
+      assert.ok(statSync(new URL(`../public/terrain/snapshot-${name}.avif`, import.meta.url)).size < 120 * 1024)
+    }
+    for (let [w, h, panel] of [[1370, 601, 640], [948, 426, 490], [356, 410, 446], [306, 410, 446]] as const) {
+      let { fov, portrait } = mountainLens(w, h, panel)
+      let { src, width, height } = snapshotSize(w, h, panel)
+      let shot = portrait ? SNAPSHOTS.tall : SNAPSHOTS.wide
+      assert.equal(src, shot.src)
+      // One still pixel must span the same angle as one rendered pixel.
+      let focal = h / (2 * Math.tan(MathUtils.degToRad(fov / 2)))
+      assert.ok(Math.abs(width / shot.width * shot.focal - focal) < 0.01, `${w}`)
+      assert.ok(width >= w && height >= h)
+    }
+  })
+
+  it('roots one single-triangle tree per lidar crown in the snow, within a separate budget', async () => {
     for (let [name, ground, lite, most] of [
       ['forest', grid, false, 400_000], ['forest-lite', mobile, true, 60_000],
     ] as const) {
       let bytes = forestBytes(name)
       let cells = (lite ? LITE_FOREST_CELLS : FOREST_CELLS) ** 2
       let crowns = bytes.subarray(lite ? 0 : cells).filter(b => b >> 2).length
-      let groves = plantForest(bytes, ground, lite)
+      let groves = await plantForest(bytes, ground, lite)
       let trees = groves.reduce((sum, g) => sum + g.length / 5, 0)
       assert.equal(trees, crowns)
       assert.ok(trees > most * 0.9 && trees <= most, name + ' ' + trees)
@@ -114,7 +131,7 @@ describe('Mount Mackenzie terrain', () => {
           assert.ok(height! > 0 && height! < 0.2 && trait! >= 0 && trait! < 4)
         }
       }
-      assert.throws(() => plantForest(bytes.subarray(1), ground, lite), /forest size/)
+      await assert.rejects(() => plantForest(bytes.subarray(1), ground, lite), /forest size/)
     }
   })
 

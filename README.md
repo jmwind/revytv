@@ -342,10 +342,13 @@ sources and offline process. All map assets are served locally from `public/terr
 
 Phones and slow or metered connections use a 45,056-triangle mesh with smaller
 satellite tiles. The preview, elevation, imagery and about 60,000 trees total about 147 KB, plus
-the 3D renderer and page code. The full view downloads about 4.5 MB. If the forest
+the 3D renderer and page code. The full view downloads about 2.7 MB. If the forest
 file fails to load, the map still opens without individual trees. The map draws
 fewer trees when frames run slow. The slope overlay loads separately on selection.
-The renderer, imagery and run geometry load when the map comes into view.
+A still of the opening view (32 to 103 KB) shows until the 3D scene dissolves in over it.
+Once the page has loaded, the map code arrives in the background if the map is within
+1,200 pixels. Phones also fetch their terrain then. The full terrain waits for the first
+scroll or for the map to come into view. A gondola loader appears after 0.6 seconds.
 Lift and skier animation stops offscreen.
 Terrain assets can be reused from the browser cache for seven days.
 

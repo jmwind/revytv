@@ -96,6 +96,17 @@ export function decodeHeights(bytes: ArrayBuffer, lite = false) {
   return { region, resort, regionCells, resortCells, height, surfaceHeight, hidden }
 }
 
+// Split long set-up work so scrolling and taps stay responsive.
+export function breather(slice = 8) {
+  let start = performance.now()
+  return async function pause() {
+    if (performance.now() - start < slice) return
+    let { scheduler } = globalThis as { scheduler?: { yield?: () => Promise<void> } }
+    await (scheduler?.yield ? scheduler.yield() : new Promise(resolve => setTimeout(resolve)))
+    start = performance.now()
+  }
+}
+
 export type Network = { saveData?: boolean; effectiveType?: string; downlink?: number }
 
 export function useLiteTerrain(mobile: boolean, network?: Network) {
@@ -112,9 +123,19 @@ async function loadHeights(signal: AbortSignal, lite: boolean) {
   return decodeHeights(await new Response(stream).arrayBuffer(), lite)
 }
 
-async function photo(name: string, signal: AbortSignal) {
-  // Browsers keep these for a week. Raise the version whenever the images change.
-  let src = '/terrain/' + name + '.webp?v=2'
+// Browsers keep these for a week. Raise the version whenever the images change.
+async function photo(name: string, signal: AbortSignal, lite: boolean) {
+  if (lite) return decoded('/terrain/' + name + '-lite.webp?v=2', signal)
+  try {
+    return await decoded('/terrain/' + name + '.avif?v=3', signal)
+  } catch (error) {
+    // Older Safari releases on older systems cannot decode AVIF.
+    if (signal.aborted) throw error
+    return photo(name, signal, true)
+  }
+}
+
+async function decoded(src: string, signal: AbortSignal) {
   // Decode the large satellite tiles before the first WebGL upload. Some
   // browsers otherwise block the main thread decoding an <img> a second time.
   if (typeof createImageBitmap === 'function') {
@@ -140,12 +161,16 @@ async function loadForest(signal: AbortSignal, lite: boolean) {
   }
 }
 
-export async function loadMountain(signal: AbortSignal, lite: boolean) {
-  let [grid, local, valley, forest] = await Promise.all([
-    loadHeights(signal, lite),
-    photo(lite ? 'mackenzie-lite' : 'mackenzie', signal),
-    photo(lite ? 'selkirks-lite' : 'selkirks', signal),
-    loadForest(signal, lite),
-  ])
+type Plant = (bytes: Uint8Array, grid: ReturnType<typeof decodeHeights>, valley: CanvasImageSource, lite: boolean) => Promise<Float32Array[]>
+
+// Plant the trees while the largest image is still on its way.
+export async function loadMountain(signal: AbortSignal, lite: boolean, plant: Plant) {
+  let heights = loadHeights(signal, lite)
+  let backdrop = photo('selkirks', signal, lite)
+  async function trees() {
+    let [bytes, grid, valley] = await Promise.all([loadForest(signal, lite), heights, backdrop])
+    return bytes && plant(bytes, grid, valley, lite).catch(() => null)
+  }
+  let [grid, local, valley, forest] = await Promise.all([heights, photo('mackenzie', signal, lite), backdrop, trees()])
   return { grid, local, valley, forest, lite }
 }

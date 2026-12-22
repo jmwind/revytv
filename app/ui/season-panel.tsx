@@ -190,7 +190,7 @@ export function SeasonPanel(handle: Handle<SeasonPanelProps>) {
         </div>
         <div class="chart">
           <span class="wide">
-            <SeasonBand dates={dates} band={c.band} current={current} todayIndex={todayIndex} width={520} height={112} compact />
+            <SeasonBand dates={dates} band={c.band} current={current} todayIndex={todayIndex} width={520} height={160} compact />
           </span>
           <span class="narrow">
             <SeasonBand dates={dates} band={c.band} current={current} todayIndex={todayIndex} width={340} height={128} compact />

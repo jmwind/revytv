@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 
-import { SnowReportLayoutError, createSnowReportService, extractForecast, extractZones, parseIssuedAt, parseSnowReport } from '../app/server/snow-report.ts'
+import { SnowReportLayoutError, createSnowReportService, extractForecast, extractSynopsis, extractZones, parseIssuedAt, parseSnowReport } from '../app/server/snow-report.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
 
 const html = fs.readFileSync(path.join(import.meta.dirname, 'fixtures/snow-report.html'), 'utf8')
@@ -65,6 +65,24 @@ describe('extractForecast', () => {
       forecast.map((f) => f.day),
       ['Today', 'Tonight', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
     )
+  })
+})
+
+describe('extractSynopsis', () => {
+  it('reads the general note and leaves the backcountry section out', () => {
+    let synopsis = extractSynopsis(html) ?? ''
+    assert.ok(synopsis.startsWith('It should be another sunny day above the valley cloud. A slow cooling trend'))
+    assert.ok(synopsis.endsWith('Have a good day.'))
+  })
+
+  it('joins paragraphs and decodes entities', () => {
+    let page = '<div class="condition__comment x"><p>It&rsquo;s <b>cold</b> &amp; clear.</p><p>Don&#8217;t rush.</p></div>'
+    assert.equal(extractSynopsis(page), 'It’s cold & clear. Don’t rush.')
+  })
+
+  it('is null when the team has not written a note', () => {
+    assert.equal(extractSynopsis('<div class="condition__comment"><p>&nbsp;</p><h2>Backcountry Conditions</h2><p>Careful.</p></div>'), null)
+    assert.equal(extractSynopsis('<div></div>'), null)
   })
 })
 

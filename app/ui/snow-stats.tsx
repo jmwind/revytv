@@ -7,7 +7,7 @@ import { WeatherScene } from './public/weather-scene.tsx'
 const blockStyle = css({
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1.02fr) minmax(0, 1.2fr)',
-  gap: '28px',
+  gap: '14px 28px',
   padding: '4px 0',
   '& .lead': {
     position: 'relative',
@@ -119,6 +119,18 @@ const blockStyle = css({
     letterSpacing: 0,
   },
   '& .stat.zero .v': { color: 'var(--ink-3)' },
+  // The resort team's own words, set as prose under the figures.
+  '& .synopsis': {
+    gridColumn: '1 / -1',
+    margin: 0,
+    padding: '12px 4px 0',
+    borderTop: '1px solid var(--rule-2)',
+    fontSize: '14px',
+    lineHeight: 1.5,
+    color: 'var(--ink-2)',
+    textWrap: 'pretty',
+  },
+  '& .synopsis b': { color: 'var(--ink)', fontWeight: 600 },
   '@media (max-width: 720px)': {
     gridTemplateColumns: '1fr',
     gap: '16px',
@@ -134,6 +146,7 @@ const blockStyle = css({
       padding: '4px 0',
     },
     '& .stat .v': { fontSize: '24px' },
+    '& .synopsis': { padding: '12px 0 0' },
   },
 })
 
@@ -154,7 +167,7 @@ function Stat(handle: Handle<{ label: string; value: number | undefined }>) {
 
 export function SnowStats(handle: Handle<{ report: SnowReport }>) {
   return () => {
-    let { snow, weather } = handle.props.report
+    let { snow, weather, synopsis } = handle.props.report
     let newSnow = snow.newSnow ?? 0
     return (
       <section aria-labelledby="now-heading" mix={blockStyle}>
@@ -199,6 +212,11 @@ export function SnowStats(handle: Handle<{ report: SnowReport }>) {
           <Stat label="Base depth" value={snow.baseDepth} />
           <Stat label="Season total" value={snow.seasonTotal} />
         </div>
+        {synopsis ? (
+          <p class="synopsis">
+            <b>From the resort.</b> {synopsis}
+          </p>
+        ) : null}
       </section>
     )
   }

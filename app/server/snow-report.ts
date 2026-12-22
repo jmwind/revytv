@@ -56,6 +56,8 @@ export interface ZoneStatus {
 export interface ParsedSnowReport {
   weather: Weather
   snow: SnowStats
+  /** The resort team's own read on the day, or null when they have not written one. */
+  synopsis: string | null
   zones: ZoneStatus[]
   forecast: ParsedForecastDay[]
   /** When Environment Canada issued the text forecast on the page, or null if not stated. */
@@ -78,6 +80,8 @@ export class SnowReportLayoutError extends Error {
 export interface SnowReport {
   weather: Weather
   snow: SnowStats
+  /** Absent on reports cached before the field existed. */
+  synopsis?: string | null
   zones: ZoneStatus[]
   forecast: ForecastDay[]
   forecastTotals: ForecastTotal[]
@@ -171,7 +175,15 @@ export function parseSnowReport(html: string): ParsedSnowReport {
   if (coreMissing.length >= 2) throw new SnowReportLayoutError(missingFields)
   if (missingFields.length > 0) console.error(`Snow report: could not read ${missingFields.join(', ')}`)
 
-  return { weather, snow, zones: extractZones(html), forecast, forecastIssuedAt: parseIssuedAt(text), missingFields }
+  return {
+    weather,
+    snow,
+    synopsis: extractSynopsis(html),
+    zones: extractZones(html),
+    forecast,
+    forecastIssuedAt: parseIssuedAt(text),
+    missingFields,
+  }
 }
 
 function decodeEntities(value: string): string {
@@ -180,8 +192,22 @@ function decodeEntities(value: string): string {
     .replace(/&amp;/g, '&')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&ndash;/g, '–')
+    .replace(/&mdash;/g, '—')
+    .replace(/&deg;/g, '°')
+    .replace(/&#(\d{1,6});/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+// The comment above the current conditions. The team's general note comes first;
+// anything under a heading, such as "Backcountry Conditions", is a separate topic.
+export function extractSynopsis(html: string): string | null {
+  let block = html.match(/class="condition__comment[^>]*>([\s\S]*?)<\/div>/i)
+  let lead = block?.[1]?.split(/<h[1-6]/i)[0] ?? ''
+  return decodeEntities(lead.replace(/<[^>]*>/g, ' ')) || null
 }
 
 function zoneState(cssState: string, label: string): ZoneState {
@@ -311,6 +337,7 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
     let report: SnowReport = {
       weather: parsed.weather,
       snow: parsed.snow,
+      synopsis: parsed.synopsis,
       zones: parsed.zones,
       forecast,
       forecastTotals,

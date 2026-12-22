@@ -171,23 +171,6 @@ const stripStyle = css({
       whiteSpace: 'nowrap', clipPath: 'inset(50%)',
     },
   },
-  '& .cumulative': {
-    display: 'grid',
-    gridTemplateColumns: 'var(--gutter) repeat(var(--cols), minmax(0, 1fr))',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '11px',
-    textAlign: 'center',
-    color: 'var(--route)',
-    background: 'var(--route-soft)',
-    borderBottom: '1px solid var(--rule)',
-  },
-  '& .cumulative span': { padding: '6px 0' },
-  '& .cumulative span:first-child': {
-    fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em',
-    textAlign: 'right', paddingRight: '10px', borderRight: '1px solid var(--rule)',
-  },
-  '& .cumulative span:last-child': { fontWeight: 600 },
-  '& .day .running': { display: 'none' },
   '& .profile-heading': {
     display: 'flex', alignItems: 'center', gap: '18px', padding: '7px 12px 3px',
     fontFamily: 'var(--font-mono)', fontSize: '10.5px', color: 'var(--ink-2)',
@@ -253,11 +236,6 @@ const stripStyle = css({
   // Phones show one row per period with the elevation key below.
   '@media (max-width: 720px)': {
     '& .days': { display: 'block' },
-    '& .cumulative': { display: 'none' },
-    '& .day .running': {
-      display: 'block', fontFamily: 'var(--font-mono)', fontSize: '10px',
-      letterSpacing: 0, fontWeight: 400, color: 'var(--route)', marginTop: '4px',
-    },
     '& .days .gutter, & .profile, & .profile-heading': { display: 'none' },
     '& .foot-bar': { display: 'block' },
     '& .day': {
@@ -400,8 +378,6 @@ export const ForecastStrip = clientEntry(
       let { days } = handle.props
       let n = Math.max(days.length, 1)
       let maxSnow = Math.max(...days.map((d) => d.amount || 0), 10)
-      let running = 0
-      let cumulative = days.map((day) => (running += day.amount))
       let open = selected != null ? days[selected] : undefined
       let lineId = `${handle.id}-freezing`
       let points = days.map(({ freezingLevel: level }, i) => {
@@ -451,7 +427,6 @@ export const ForecastStrip = clientEntry(
                     <span class="amount">
                       {d.amount}
                       <small>cm</small>
-                      <span class="running">{cumulative[i]} total</span>
                     </span>
                     <span class="bar" aria-hidden="true">
                       <i style={{ width: `${barPct}%` }}></i>
@@ -479,10 +454,6 @@ export const ForecastStrip = clientEntry(
                   </button>
                 )
               })}
-            </div>
-            <div class="cumulative" aria-label="Cumulative forecast snowfall">
-              <span>Total (cm)</span>
-              {cumulative.map((amount, i) => <span key={i}>{amount}</span>)}
             </div>
             <div class="profile-heading">
               <b>Freezing level</b>

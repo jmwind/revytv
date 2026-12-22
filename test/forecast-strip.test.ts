@@ -35,3 +35,14 @@ describe('Desktop freezing level', () => {
     assert.ok(!chart.includes('class="marker"'))
   })
 })
+
+describe('Forecast amounts', () => {
+  it('shows each period on its own, without a running total', async () => {
+    let days = [3, 5, 7].map((amount, i) => ({
+      day: 'Day ' + i, freezingLevel: null, amount, description: null, history: [],
+    }))
+    let html = await renderToString(jsx(ForecastStrip, { days }))
+    assert.ok(!/cumulative|running/i.test(html))
+    assert.ok(!/>(8|15)</.test(html))
+  })
+})

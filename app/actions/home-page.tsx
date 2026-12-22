@@ -15,7 +15,7 @@ import { WEBCAMS, WebcamGrid } from '../ui/public/webcams.tsx'
 import { WindyMap } from '../ui/public/windy-map.tsx'
 import { SeasonPanel } from '../ui/season-panel.tsx'
 import { AvalancheCard } from '../ui/avalanche-card.tsx'
-import { SnowStats } from '../ui/snow-stats.tsx'
+import { SnowStats, Synopsis } from '../ui/snow-stats.tsx'
 import { ZoneStatus } from '../ui/zone-status.tsx'
 import type { Loaded } from './controller.tsx'
 import { Document, type Shell } from './document.tsx'
@@ -38,6 +38,8 @@ const layout = css({
     alignItems: 'stretch',
   },
   '& .top > *': { minWidth: 0 },
+  // Below both cards on desktop; straight after the conditions once they stack.
+  '& .top .synopsis': { gridColumn: '1 / -1', order: 1 },
   '& .notice': {
     padding: '14px 18px',
     display: 'flex',
@@ -63,6 +65,7 @@ const layout = css({
   '& footer .colophon': { marginLeft: 'auto' },
   '@media (max-width: 980px)': {
     '& .top': { gridTemplateColumns: '1fr' },
+    '& .top .synopsis': { order: 0 },
   },
 })
 
@@ -104,6 +107,7 @@ export function HomePage(handle: Handle<HomePageProps>) {
 
           <div class="top">
             {r ? <SnowStats report={r} /> : <Notice what="Snow report" error={report.error} />}
+            {r?.synopsis ? <Synopsis text={r.synopsis} /> : null}
             {s ? (
               <SeasonPanel
                 label={s.label}

@@ -99,6 +99,15 @@ describe('parseSnowReport', () => {
     assert.ok(data.weather !== undefined)
   })
 
+  it('reads the sky from the current forecast period, not from headings like "New Snow"', () => {
+    assert.equal(data.weather.condition, 'Cloudy with sunny periods')
+  })
+
+  it('leaves the sky unset when the forecast cannot be read', () => {
+    let page = html.replace(/<h3[^>]*>\s*(Today|Tonight|\w+day)\s*<\/h3>/gi, '')
+    assert.equal(parseSnowReport(page).weather.condition, undefined)
+  })
+
   it('forecast is populated', () => {
     assert.ok(data.forecast.length > 0)
   })

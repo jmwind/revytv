@@ -17,6 +17,7 @@ export interface Weather {
   alpineTemp?: number
   subpeakTemp?: number
   ripperTemp?: number
+  /** The current forecast period's wording, e.g. "Cloudy with sunny periods". */
   condition?: string
   windSpeed?: number
   windDirection?: string
@@ -130,18 +131,12 @@ export function parseSnowReport(html: string): ParsedSnowReport {
   let weather: Weather = {}
 
   let alpineTempMatch = text.match(/Alpine\s+temperature:\s+Low\s+(-?\d+)\s*°C/i)
-  let conditionMatch = text.match(
-    /\b(Mainly\s+cloudy|Cloudy|Clear|Sunny|Snow|Snowing|Overcast|Partly\s+cloudy|Flurries)\b/i,
-  )
   let windMatch = text.match(/Ridge\s+wind\s+(\w+):\s+(\d+)\s+km\/h/i)
 
   if (alpineTempMatch?.[1] !== undefined) {
     weather.alpineTemp = parseInt(alpineTempMatch[1], 10)
     weather.subpeakTemp = weather.alpineTemp + 1
     weather.ripperTemp = weather.alpineTemp + 1
-  }
-  if (conditionMatch?.[1] !== undefined) {
-    weather.condition = conditionMatch[1].toLowerCase()
   }
   if (windMatch?.[1] !== undefined && windMatch[2] !== undefined) {
     weather.windSpeed = parseInt(windMatch[2], 10)
@@ -170,6 +165,10 @@ export function parseSnowReport(html: string): ParsedSnowReport {
 
   let forecast = extractForecast(html)
   if (forecast.length === 0) missingFields.push('forecast')
+
+  // The first period is the current one, and the source of the temperature and wind above.
+  let sky = forecast[0]?.description?.replace(/\.$/, '').replace(/\s+/g, ' ')
+  if (sky) weather.condition = sky
 
   let coreMissing = missingFields.filter((f) => (CORE_FIELDS as readonly string[]).includes(f))
   if (coreMissing.length >= 2) throw new SnowReportLayoutError(missingFields)

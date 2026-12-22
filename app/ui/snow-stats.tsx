@@ -7,7 +7,7 @@ import { WeatherScene } from './public/weather-scene.tsx'
 const blockStyle = css({
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1.02fr) minmax(0, 1.2fr)',
-  gap: '14px 28px',
+  gap: '28px',
   padding: '4px 0',
   '& .lead': {
     position: 'relative',
@@ -76,6 +76,13 @@ const blockStyle = css({
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   },
+  // Forecast wording runs longer than a reading, so it may take a second line.
+  '& .weather .obs .sky': {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    whiteSpace: 'normal',
+  },
   // Floating typographic ledger: structured by spacing and alignment, no boxes or borders.
   '& .stats': {
     display: 'grid',
@@ -119,18 +126,6 @@ const blockStyle = css({
     letterSpacing: 0,
   },
   '& .stat.zero .v': { color: 'var(--ink-3)' },
-  // The resort team's own words, set as prose under the figures.
-  '& .synopsis': {
-    gridColumn: '1 / -1',
-    margin: 0,
-    padding: '12px 4px 0',
-    borderTop: '1px solid var(--rule-2)',
-    fontSize: '14px',
-    lineHeight: 1.5,
-    color: 'var(--ink-2)',
-    textWrap: 'pretty',
-  },
-  '& .synopsis b': { color: 'var(--ink)', fontWeight: 600 },
   '@media (max-width: 720px)': {
     gridTemplateColumns: '1fr',
     gap: '16px',
@@ -146,9 +141,29 @@ const blockStyle = css({
       padding: '4px 0',
     },
     '& .stat .v': { fontSize: '24px' },
-    '& .synopsis': { padding: '12px 0 0' },
   },
 })
+
+// The resort team's own words, set as prose across the full width of the page.
+const synopsisStyle = css({
+  margin: 0,
+  padding: '12px 4px 0',
+  borderTop: '1px solid var(--rule-2)',
+  fontSize: '14px',
+  lineHeight: 1.5,
+  color: 'var(--ink-2)',
+  textWrap: 'pretty',
+  '& b': { color: 'var(--ink)', fontWeight: 600 },
+  '@media (max-width: 720px)': { padding: '12px 0 0' },
+})
+
+export function Synopsis(handle: Handle<{ text: string }>) {
+  return () => (
+    <p class="synopsis" mix={synopsisStyle}>
+      <b>From the resort.</b> {handle.props.text}
+    </p>
+  )
+}
 
 function Stat(handle: Handle<{ label: string; value: number | undefined }>) {
   return () => {
@@ -167,7 +182,7 @@ function Stat(handle: Handle<{ label: string; value: number | undefined }>) {
 
 export function SnowStats(handle: Handle<{ report: SnowReport }>) {
   return () => {
-    let { snow, weather, synopsis } = handle.props.report
+    let { snow, weather } = handle.props.report
     let newSnow = snow.newSnow ?? 0
     return (
       <section aria-labelledby="now-heading" mix={blockStyle}>
@@ -200,7 +215,9 @@ export function SnowStats(handle: Handle<{ report: SnowReport }>) {
             </div>
             <div class="obs">
               <span>Sky</span>
-              <b>{weather.condition ?? '–'}</b>
+              <b class="sky" title={weather.condition}>
+                {weather.condition?.replace(/ with .*/i, '') ?? '–'}
+              </b>
             </div>
           </div>
         </div>
@@ -212,11 +229,6 @@ export function SnowStats(handle: Handle<{ report: SnowReport }>) {
           <Stat label="Base depth" value={snow.baseDepth} />
           <Stat label="Season total" value={snow.seasonTotal} />
         </div>
-        {synopsis ? (
-          <p class="synopsis">
-            <b>From the resort.</b> {synopsis}
-          </p>
-        ) : null}
       </section>
     )
   }

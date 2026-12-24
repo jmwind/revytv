@@ -4,16 +4,6 @@ import { DEPTH, latLonToXZ, TERRAIN_BBOX, WIDTH, type decodeHeights } from './te
 import * as THREE from './terrain-three.ts'
 import type { GroomingLayerData, Layers, RunStatus } from './zone-map-3d.tsx'
 
-// Resolve light-dark() through CSS before handing the colours to Canvas.
-function resolveColor(color: string) {
-  let swatch = document.createElement('span')
-  swatch.style.color = color
-  document.body.append(swatch)
-  let value = getComputedStyle(swatch).color
-  swatch.remove()
-  return value
-}
-
 export const RUN_LABELS = SKI_RUNS.map((run) => {
   let area = run.area
   if (area === 'Stoke Base to Revelation Lodge') area = 'Mid'
@@ -120,7 +110,6 @@ export function runView(
 
 export function buildTrailMapTexture(
   statusColors: Record<RunStatus, string>,
-  isDark: boolean,
   { runs: layer, slope }: Layers,
   grooming: GroomingLayerData | null,
   selected: string,
@@ -143,14 +132,12 @@ export function buildTrailMapTexture(
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   // In status mode draw muted paths first, then reported runs, then the selection.
-  let colors = new Map<RunStatus, string>()
   let paths = layer !== 'none' ? [...SKI_RUNS.entries()] : []
   let rank = (i: number) => {
     if (selected && selected === RUN_LABELS[i]) return 2
     return grooming?.runs[i]?.status === 'Not reported' ? 0 : 1
   }
   if (layer === 'status') {
-    for (let status of Object.keys(statusColors) as RunStatus[]) colors.set(status, resolveColor(statusColors[status]))
     paths.sort(([a], [b]) => rank(a) - rank(b))
   }
   for (let [i, run] of paths) {
@@ -166,7 +153,7 @@ export function buildTrailMapTexture(
       if (highlighted) {
         ctx.setLineDash([])
         ctx.lineWidth = 9
-        ctx.strokeStyle = resolveColor('var(--ink)')
+        ctx.strokeStyle = '#141d2b'
         ctx.stroke()
         ctx.lineWidth = 7
         ctx.strokeStyle = snowColor
@@ -182,24 +169,24 @@ export function buildTrailMapTexture(
         ctx.stroke()
         ctx.lineWidth = 5.5
       }
-      ctx.strokeStyle = colors.get(status)!
+      ctx.strokeStyle = statusColors[status]
       ctx.stroke()
       ctx.globalAlpha = 1
     } else if (layer === 'groomed') {
       if (grooming?.runs[i]?.groomed) {
         ctx.setLineDash([])
-        // Separate the gold line from the yellow and orange slope bands.
+        // Keep the groomed line distinct from slope bands.
         if (slope) {
           ctx.strokeStyle = 'rgba(20, 29, 43, 0.8)'
           ctx.lineWidth = 10
           ctx.stroke()
         }
-        ctx.strokeStyle = 'rgba(244, 196, 78, 0.96)'
+        ctx.strokeStyle = statusColors.Groomed
         ctx.lineWidth = 6.5
         ctx.stroke()
       } else {
         // Muted ungroomed / closed run line so groomed runs pop unmistakably
-        ctx.strokeStyle = isDark ? 'rgba(90, 104, 122, 0.5)' : 'rgba(100, 114, 132, 0.45)'
+        ctx.strokeStyle = 'rgba(90, 104, 122, 0.5)'
         ctx.lineWidth = 1.6
         ctx.setLineDash([3, 4])
         ctx.stroke()

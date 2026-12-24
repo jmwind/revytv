@@ -26,13 +26,22 @@ function usesRunReport(layer: TrailLayer) {
   return layer === 'status' || layer === 'groomed'
 }
 
+// Map symbols retain their meaning across site palettes and colour schemes.
 const statusColors = {
-  Open: 'var(--up)',
-  Closed: 'var(--down)',
-  Groomed: 'var(--route)',
-  Marginal: 'var(--warn)',
-  'Not reported': 'var(--ink-3)',
-}
+  Open: '#008651',
+  Closed: '#df3738',
+  Groomed: '#2479ed',
+  Marginal: '#ce7500',
+  'Not reported': '#77818f',
+} as const
+const zoneColors = {
+  open: statusColors.Open,
+  closed: statusColors.Closed,
+  scheduled: statusColors.Marginal,
+  hold: statusColors.Marginal,
+  unknown: statusColors['Not reported'],
+} satisfies Record<ZoneItem['state'], string>
+
 export type RunStatus = keyof typeof statusColors
 
 export interface GroomingLayerData {
@@ -159,9 +168,6 @@ const style = css({
   '& .pin.scheduled i, & .pin.hold i': {
     background: 'linear-gradient(90deg, var(--tone) 50%, var(--panel) 50%)',
   },
-  '& .pin.open': { '--tone': 'var(--up)' },
-  '& .pin.closed': { '--tone': 'var(--down)' },
-  '& .pin.scheduled, & .pin.hold, & .pin.unknown': { '--tone': 'var(--warn)' },
   '& .pin .lbl': { display: 'flex', flexDirection: 'column', lineHeight: 1.15 },
   '& .pin b': {
     fontFamily: 'var(--font-mono)',
@@ -176,7 +182,7 @@ const style = css({
   '& .pin small': {
     fontFamily: 'var(--font-mono)',
     fontSize: '9.5px',
-    color: 'var(--tone)',
+    color: 'var(--ink)',
     fontWeight: 500,
     textShadow: '0 0 6px var(--panel)',
   },
@@ -327,7 +333,7 @@ const style = css({
     width: '14px',
     height: '4px',
     borderRadius: '2px',
-    background: '#f4c44e',
+    background: statusColors.Groomed,
   },
   '& .run-picker': {
     position: 'absolute',
@@ -452,8 +458,8 @@ const style = css({
     marginRight: '6px',
     boxSizing: 'border-box',
   },
-  '& .legend .open i': { background: 'var(--up)', '--tone': 'var(--up)' },
-  '& .legend .closed i': { '--tone': 'var(--down)' },
+  '& .legend .open i': { background: statusColors.Open, '--tone': statusColors.Open },
+  '& .legend .closed i': { '--tone': statusColors.Closed },
   '& .lift-motion': {
     display: 'inline-flex', alignItems: 'center', gap: '6px',
     padding: '2px 0', border: 0, font: 'inherit', color: 'var(--ink-2)',
@@ -728,13 +734,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let { projectStop, mountainTour, tourProgress, tourStops } = tourModule
       if (handle.signal.aborted || !stageEl || !canvasEl || !namesEl) return
       let { grid } = data
-      let scheme = window.matchMedia('(prefers-color-scheme: dark)')
-      function darkMode() {
-        let choice = document.documentElement.style.colorScheme
-        return choice ? choice === 'dark' : scheme.matches
-      }
-      let isDark = darkMode()
-
       let renderer: THREE.WebGLRenderer
       try {
         renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: false, powerPreference: lite ? 'low-power' : 'high-performance' })
@@ -751,7 +750,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       let { grooming } = handle.props
 
-      let trailTex = buildTrailMapTexture(statusColors, isDark, layers, grooming, selected)
+      let trailTex = buildTrailMapTexture(statusColors, layers, grooming, selected)
       let slopeTex: THREE.Texture | undefined
       // Set up in short steps, checking that the page is still open.
       let pause = breather(0)
@@ -841,7 +840,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       function refreshLayer(repaintTrails: boolean) {
         if (repaintTrails) {
-          let nextTex = buildTrailMapTexture(statusColors, isDark, layers, grooming, selected)
+          let nextTex = buildTrailMapTexture(statusColors, layers, grooming, selected)
           trailTex.dispose()
           trailTex = nextTex
         }
@@ -1524,29 +1523,17 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
       let resizeObserver = new ResizeObserver(resize)
       resizeObserver.observe(stageEl)
 
-      // The picker is in the header. Defer repainting an offscreen trail
-      // texture until the map is visible again, even after several previews.
-      let colorsChanged = false
-      function onScheme() {
-        isDark = darkMode()
-        colorsChanged = !inViewport && !isFullscreen
-        if (!colorsChanged) refreshLayer(usesRunReport(layers.runs))
-      }
       let intersection = new IntersectionObserver((entries) => {
         let entry = entries[entries.length - 1]!
         inViewport = entry.isIntersecting
         inFocus = entry.intersectionRatio >= 0.5
         lastMotionFrame = 0
         if (inViewport || isFullscreen) {
-          if (colorsChanged) onScheme()
           needsRender = true
           scheduleFrame()
         }
       }, { threshold: [0, 0.5] })
       intersection.observe(stageEl)
-
-      scheme.addEventListener('change', onScheme)
-      window.addEventListener('truflake-theme', onScheme, { signal: handle.signal })
 
       resize()
 
@@ -1565,7 +1552,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         document.body.style.overflow = ''
         resizeObserver.disconnect()
         intersection.disconnect()
-        scheme.removeEventListener('change', onScheme)
         terrain.dispose()
         trailTex.dispose()
         groomTex.dispose()
@@ -1603,7 +1589,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
             <svg class="leaders" viewBox={`0 0 ${stageSize.w} ${stageSize.h}`} preserveAspectRatio="none" aria-hidden="true">
               {pins.map((p) => {
                 if (!p.visible) return null
-                let tone = p.zone.state === 'open' ? 'var(--up)' : p.zone.state === 'closed' ? 'var(--down)' : 'var(--warn)'
+                let tone = zoneColors[p.zone.state]
                 return (
                   <g key={`ldr-${p.zone.name}`}>
                     <line
@@ -1641,7 +1627,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
                     <div
                       key={p.zone.name}
                       class={`pin ${p.zone.state}${p.occluded ? ' sky' : ''}`}
-                      style={{ transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)` }}
+                      style={{ '--tone': zoneColors[p.zone.state], transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)` }}
                     >
                       <i aria-hidden="true"></i>
                       <span class="lbl">

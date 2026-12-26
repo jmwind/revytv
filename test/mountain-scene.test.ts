@@ -17,7 +17,7 @@ import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { LAP, mountainTour, projectStop, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
 import { SNAPSHOTS, snapshotSize } from '../app/ui/public/mountain-view.ts'
-import { ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
+import { lockMapPage, ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
 const grid = decodeHeights(Uint8Array.from(gunzipSync(packed)).buffer)
@@ -33,6 +33,32 @@ function forestBytes(name: string) {
 }
 
 describe('Mount Mackenzie terrain', () => {
+  it('reserves the inline map height and restores the report after mobile fullscreen', () => {
+    let root = { overflow: 'auto', overscrollBehavior: 'contain' }
+    let body = { overflow: '' }
+    let scrolls: ScrollToOptions[] = []
+    let view = {
+      document: { documentElement: { style: root }, body: { style: body } },
+      scrollX: 0, scrollY: 1803.5,
+      scrollTo: (options: ScrollToOptions) => scrolls.push(options),
+    }
+    let panel = { getBoundingClientRect: () => ({ height: 509.25 }) }
+    let enter = () => lockMapPage(view as unknown as Window, panel as HTMLElement)
+    let lock = enter()
+    assert.equal(lock.height, 509.25)
+    assert.equal(root.overflow, 'hidden')
+    assert.equal(root.overscrollBehavior, 'none')
+    assert.equal(body.overflow, 'hidden')
+    lock.restore()
+    assert.deepEqual(scrolls, [])
+    lock = enter()
+    view.scrollY = 0
+    lock.restore()
+    assert.deepEqual(scrolls, [{ left: 0, top: 1803.5, behavior: 'instant' }])
+    assert.deepEqual(root, { overflow: 'auto', overscrollBehavior: 'contain' })
+    assert.equal(body.overflow, '')
+  })
+
   it('defaults to run status and names when available without rendering the run picker offscreen', async () => {
     let props: ZoneMap3DProps = {
       summary: '1 of 1 open', reportUrl: '/report',

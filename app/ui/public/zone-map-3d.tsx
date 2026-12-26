@@ -313,6 +313,9 @@ const style = css({
     inset: 0,
     zIndex: 900,
     height: '100dvh',
+    overflow: 'clip',
+    overscrollBehavior: 'none',
+    '& .stage': { touchAction: 'none' },
     width: '100vw',
     borderRadius: 0,
     border: 0,
@@ -590,6 +593,30 @@ function tourOverlay(
   )
 }
 
+// Keep the inline slot while the panel is fixed. Lock the root scrollport too:
+// hiding body overflow alone can still let a phone scroll the report underneath.
+export function lockMapPage(view: Window, panel: HTMLElement) {
+  let { scrollX, scrollY } = view
+  let root = view.document.documentElement.style
+  let body = view.document.body.style
+  let height = panel.getBoundingClientRect().height
+  let { overflow, overscrollBehavior } = root
+  let bodyOverflow = body.overflow
+  root.overflow = body.overflow = 'hidden'
+  root.overscrollBehavior = 'none'
+  return {
+    height,
+    restore() {
+      root.overflow = overflow
+      root.overscrollBehavior = overscrollBehavior
+      body.overflow = bodyOverflow
+      if (view.scrollX !== scrollX || view.scrollY !== scrollY) {
+        view.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' })
+      }
+    },
+  }
+}
+
 export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle: Handle<ZoneMap3DProps>) {
   let sectionEl: HTMLElement | undefined
   let stageEl: HTMLDivElement | undefined
@@ -639,6 +666,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   let mountPicker: ((node: HTMLSelectElement) => void) | undefined
   let selected = ''
   let isFullscreen = false
+  let pageLock: ReturnType<typeof lockMapPage> | undefined
   let panMode = false
   let pins: ProjectedPin[] = []
   let landmarks: ProjectedLandmark[] = []
@@ -657,9 +685,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
   handle.queueTask(() => {
     if (handle.signal.aborted || !stageEl || !canvasEl) return
 
-    let mobile = window.matchMedia('(max-width: 720px), (pointer: coarse)').matches
+    let mobileLayout = window.matchMedia('(max-width: 720px), (pointer: coarse)')
     let network = (navigator as Navigator & { connection?: Network }).connection
-    let lite = useLiteTerrain(mobile, network)
+    let lite = useLiteTerrain(mobileLayout.matches, network)
     function failed() {
       if (handle.signal.aborted) return
       unavailable = true
@@ -981,10 +1009,23 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         scheduleFrame()
       }
 
+      // Fullscreen, drop selection and games can transition directly into each other.
+      function lockPage() {
+        if (sectionEl) pageLock ??= lockMapPage(window, sectionEl)
+      }
+
+      function releasePage() {
+        if (isFullscreen || game || picking || !pageLock) return
+        // The wrapper still occupies the original space until the inline map returns.
+        pageLock.restore()
+        pageLock = undefined
+      }
+
       let setFullscreenState = (next: boolean) => {
         if (isFullscreen === next) return
         isFullscreen = next
-        document.body.style.overflow = next || game || picking ? 'hidden' : ''
+        if (next) lockPage()
+        else releasePage()
         handle.update()
         handle.queueTask(() => resize())
       }
@@ -993,9 +1034,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         let next = !isFullscreen
         if (next) {
           setFullscreenState(true)
-          if (sectionEl?.requestFullscreen) {
+          // On phones use only the fixed panel. Native fullscreen can also
+          // resize and scroll the visual viewport during the same tap.
+          if (!mobileLayout.matches && sectionEl?.requestFullscreen) {
             sectionEl.requestFullscreen().catch(() => {
-              // CSS fixed-viewport fullscreen already active as fallback (e.g., iOS Safari).
+              // Keep the fixed panel if the browser denies native fullscreen.
             })
           }
         } else {
@@ -1033,7 +1076,8 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         gameError = false
         picking = active
         missed = false
-        document.body.style.overflow = active || isFullscreen ? 'hidden' : ''
+        if (active) lockPage()
+        else releasePage()
         handle.update()
         handle.queueTask(() => {
           resize()
@@ -1055,11 +1099,11 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           let { PowHeist } = await import('./heist.tsx')
           if (handle.signal.aborted) return
           takeControl()
-          document.body.style.overflow = 'hidden'
+          lockPage()
           let leave = () => {
             game = undefined
             lastMotionFrame = 0
-            document.body.style.overflow = isFullscreen ? 'hidden' : ''
+            releasePage()
             handle.update()
             handle.queueTask(() => {
               resize()
@@ -1087,12 +1131,12 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
           let free = drop && wild ? wild.freeMountain(grid, data.local, drop, lite, deepSnow) : undefined
           picking = false
           takeControl()
-          document.body.style.overflow = 'hidden'
+          lockPage()
           let leave = (again = false) => {
             game = undefined
             lastMotionFrame = 0
             if (again) return pickMode?.(true)
-            document.body.style.overflow = isFullscreen ? 'hidden' : ''
+            releasePage()
             handle.update()
             handle.queueTask(() => {
               resize()
@@ -1549,7 +1593,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         canvasEl?.removeEventListener('wheel', onWheel)
         document.removeEventListener('fullscreenchange', onFullscreenChange)
         document.removeEventListener('keydown', onKeyDown)
-        document.body.style.overflow = ''
+        pageLock?.restore()
         resizeObserver.disconnect()
         intersection.disconnect()
         terrain.dispose()
@@ -1569,7 +1613,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
     let { runs: layer, zones: showZones } = layers
     let statusMode = layer === 'status'
     let hasOccluded = showZones && pins.some((p) => p.visible && p.occluded)
-    return (
+    let panel = (
       <section
         class={game ? 'panel fullscreen playing' : picking ? 'panel fullscreen picking' : isFullscreen ? 'panel fullscreen' : 'panel'}
         aria-label="Mount Mackenzie 3D terrain, run and zone status"
@@ -1860,5 +1904,6 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         </div>
       </section>
     )
+    return <div style={{ height: pageLock ? `${pageLock.height}px` : undefined }}>{panel}</div>
   }
 })

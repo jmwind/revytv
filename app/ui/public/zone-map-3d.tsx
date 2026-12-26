@@ -617,6 +617,17 @@ export function lockMapPage(view: Window, panel: HTMLElement) {
   }
 }
 
+// Safari follows #terrain again on reload, even after scrolling back to the top.
+// Keep the link until the reader has actually returned to the start of the report.
+export function onReportScroll(this: Window) {
+  if (this.scrollY > 0) return
+  this.removeEventListener('scroll', onReportScroll)
+  if (this.location.hash !== '#terrain') return
+  let url = new URL(this.location.href)
+  url.hash = ''
+  this.history.replaceState(this.history.state, '', url)
+}
+
 export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle: Handle<ZoneMap3DProps>) {
   let sectionEl: HTMLElement | undefined
   let stageEl: HTMLDivElement | undefined
@@ -1011,6 +1022,7 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
 
       // Fullscreen, drop selection and games can transition directly into each other.
       function lockPage() {
+        window.removeEventListener('scroll', onReportScroll)
         if (sectionEl) pageLock ??= lockMapPage(window, sectionEl)
       }
 
@@ -1019,6 +1031,9 @@ export const ZoneMap3D = clientEntry(import.meta.url, function ZoneMap3D(handle:
         // The wrapper still occupies the original space until the inline map returns.
         pageLock.restore()
         pageLock = undefined
+        if (location.hash === '#terrain') {
+          window.addEventListener('scroll', onReportScroll, { passive: true, signal: handle.signal })
+        }
       }
 
       let setFullscreenState = (next: boolean) => {

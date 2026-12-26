@@ -17,7 +17,7 @@ import { createSkiers, skiTracks } from '../app/ui/public/mountain-skiers.ts'
 import { LAP, mountainTour, projectStop, tourProgress, tourStops } from '../app/ui/public/run-tour.ts'
 import { nearestRun, RUN_LABELS, runView } from '../app/ui/public/terrain-trails.ts'
 import { SNAPSHOTS, snapshotSize } from '../app/ui/public/mountain-view.ts'
-import { lockMapPage, ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
+import { lockMapPage, onReportScroll, ZoneMap3D, type ZoneMap3DProps } from '../app/ui/public/zone-map-3d.tsx'
 
 const packed = readFileSync(new URL('../public/terrain/mackenzie.bin', import.meta.url))
 const grid = decodeHeights(Uint8Array.from(gunzipSync(packed)).buffer)
@@ -33,6 +33,36 @@ function forestBytes(name: string) {
 }
 
 describe('Mount Mackenzie terrain', () => {
+  it('retires the terrain link only after returning to the top so Safari reloads there', () => {
+    let state = { page: 'report' }
+    let replacements: unknown[] = []
+    let view = Object.assign(new EventTarget(), {
+      scrollY: 1800,
+      location: new URL('https://truflake.com/?winter#terrain'),
+      history: {
+        state,
+        replaceState(data: unknown, _title: string, url: URL) {
+          replacements.push([data, url.href])
+        },
+      },
+    })
+    view.addEventListener('scroll', onReportScroll)
+    view.scrollY = 250
+    view.dispatchEvent(new Event('scroll'))
+    assert.deepEqual(replacements, [])
+    view.scrollY = 0
+    view.dispatchEvent(new Event('scroll'))
+    view.dispatchEvent(new Event('scroll'))
+    assert.deepEqual(replacements, [[state, 'https://truflake.com/?winter']])
+
+    // A different section may have been selected before reaching the top.
+    view.addEventListener('scroll', onReportScroll)
+    view.location.hash = '#forecast'
+    view.scrollY = -4
+    view.dispatchEvent(new Event('scroll'))
+    assert.equal(replacements.length, 1)
+  })
+
   it('reserves the inline map height and restores the report after mobile fullscreen', () => {
     let root = { overflow: 'auto', overscrollBehavior: 'contain' }
     let body = { overflow: '' }

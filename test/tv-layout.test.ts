@@ -3,9 +3,10 @@ import { jsx } from 'remix/component/jsx-runtime'
 import { renderToString } from 'remix/component/server'
 import { describe, it } from 'remix/test'
 
-import { TvBoard } from '../app/ui/public/tv-board.tsx'
+import { frameAge, replayTimes } from '../app/ui/public/tv-gnorm.ts'
+import { TvBoard, tickerItems } from '../app/ui/public/tv-board.tsx'
 import {
-  defaultLayout, fitBox, LAYOUT_KEY, readLayout, saveLayout, updateLayer,
+  defaultLayout, fitBox, LAYOUT_KEY, parseLayout, TICKER_FIELDS, readLayout, saveLayout, updateLayer,
 } from '../app/ui/public/tv-layout.ts'
 import { dragBox, fitStage, layoutPresets, nudge } from '../app/ui/public/tv-layout-tools.ts'
 import { WEBCAMS } from '../app/ui/public/webcams.tsx'
@@ -14,6 +15,67 @@ const defaults = defaultLayout(WEBCAMS, false)
 const cam = { ...defaults.layers[1]!, x: 10, y: 20, w: 25, h: 25 }
 
 describe('TV layout', () => {
+  it('upgrades older codes without covering a custom layout or accepting unknown layers', () => {
+    let layers = defaults.layers.filter(l => l.id !== 'synopsis' && !l.id.startsWith('stat:')).reverse()
+    let upgraded = parseLayout({ ...defaults, layers }, defaults)!
+    assert.deepEqual(upgraded.layers.filter(l => l.visible), layers)
+    assert.equal(upgraded.layers.length, defaults.layers.length)
+    for (let id of ['stat:unknown', 'gnorm']) {
+      assert.equal(parseLayout({ ...defaults, layers: [...layers, { ...cam, id }] }, defaults), null)
+    }
+  })
+
+  it('renders every standalone field independently of ticker settings', async () => {
+    let layout = updateLayer(defaults, 'ticker', { visible: false })
+    layout.ticker = { ...layout.ticker, fields: ['Base'] }
+    let ticker = tickerItems({ snow: { newSnow: 17 }, weather: { windSpeed: 22 } })
+    assert.deepEqual(ticker.map(t => t.label), TICKER_FIELDS)
+    for (let field of TICKER_FIELDS) layout = updateLayer(layout, 'stat:' + field, { visible: true })
+    assert.deepEqual(parseLayout(layout, defaults), layout)
+    let props = {
+      cams: WEBCAMS, conditions: false, summer: false, forecast: [], summerForecast: [], ticker, error: null,
+      synopsis: 'Fresh snow tonight', screen: { layout, conditions: false, playlist: null },
+      editHref: '/tv?edit', switchHref: '/tv', code: '1234', badCode: null, screenHref: '/api/tv',
+      snowReportHref: '/snow', summerForecastHref: '/summer',
+    }
+    let html = await renderToString(jsx(TvBoard, props))
+    assert.ok(!html.includes('data-layer="ticker"'))
+    assert.ok(html.includes('Fresh snow tonight'))
+    for (let field of TICKER_FIELDS) assert.ok(html.includes('data-layer="stat:' + field + '"'))
+    assert.ok(html.includes('17<small') && html.includes('22<small'))
+
+    let summer = await renderToString(jsx(TvBoard, { ...props, summer: true }))
+    assert.ok(!summer.includes('data-layer="stat:'))
+    assert.ok(!summer.includes('data-layer="synopsis"'))
+  })
+
+  it('leaves room for all ten stats in Classic, clear of the cameras and TV menu', () => {
+    for (let aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      let { layers } = defaultLayout(WEBCAMS, false, aspect)
+      let stats = layers.filter(l => l.id.startsWith('stat:'))
+      assert.equal(stats.length, TICKER_FIELDS.length)
+      for (let stat of stats) {
+        assert.ok(!stat.visible)
+        assert.ok(stat.y > 11 || stat.x + stat.w <= 93)
+        for (let l of layers) {
+          if (l === stat) continue
+          assert.ok(stat.x + stat.w <= l.x || l.x + l.w <= stat.x || stat.y + stat.h <= l.y || l.y + l.h <= stat.y)
+        }
+      }
+    }
+  })
+
+  it('orders only the past twelve hours and uses actual capture ages even with missing frames', () => {
+    let now = Date.UTC(2026, 11, 27)
+    let first = now - 12 * 3600000
+    let recent = now - 75 * 60000
+    assert.deepEqual(replayTimes([recent, first - 1, now + 1, first].map(time => ({ time })), now), [first, recent])
+    assert.equal(frameAge(first, now), '12h ago')
+    assert.equal(frameAge(recent, now), '1h 15m ago')
+    assert.equal(frameAge(now - 600000, now), '10m ago')
+    assert.equal(frameAge(now - 5000, now), 'Just now')
+  })
+
   it('offers eight distinct arrangements and keeps hidden layers available for editing', () => {
     for (let summer of [false, true]) {
       let original = defaultLayout(WEBCAMS, summer)

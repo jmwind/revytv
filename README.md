@@ -75,6 +75,15 @@ To fine-tune a layout, click a webcam, forecast or ticker on the screen, or sele
 The conditions-only display also has a movable mountain summary. Use the eye buttons to hide
 and restore layers. **Front** brings a layer above overlapping ones.
 
+The winter **Classic** layout shows the resort's weather synopsis. Under **Layers**, turn on
+any of the ten **Standalone stats** to place a reading anywhere on screen, with or without
+its label. These readings work even when the ticker is hidden. Older saved layouts keep
+the synopsis and standalone stats off until you enable them.
+
+Gnorm shows the live camera first, then loops the past 12 hours of captures at five frames
+per second. Each frame shows its age. The live image returns for eight seconds between
+loops and stays on screen when reduced motion is enabled or the archive is unavailable.
+
 Drag to move, pull any corner to resize, or enter screen percentages in the side panel.
 Arrow keys nudge the selection and Shift increases the step. Choose the forecast rows,
 periods and details or select which winter readings scroll past. **Preview** shows the

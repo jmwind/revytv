@@ -38,11 +38,20 @@ export function defaultLayout(cams: { id: string }[], summer: boolean, aspect = 
     ({ id, x, y, w, h, visible: true, label: true, opacity: 100, radius: 0 })
   let w = summer ? 28 : 22
   let h = Math.min(32, Math.round(w * aspect * 9 / 16 * 10) / 10)
+  // Six slots below the summary, two above each camera column. Leave room for the TV menu.
+  let stats = TICKER_FIELDS.map((field, i) => {
+    let id = 'stat:' + field
+    let x = i < 6 ? 25 + i * 8.4 : i < 8 ? 1.3 + (i - 6) * 11.2 : 76 + (i - 8) * 8.5
+    let box = i < 6 ? layer(id, x, 56, 8, 12) : layer(id, x, 1, i < 8 ? 10.8 : 8, Math.min(12, 39 - h))
+    return { ...box, visible: false }
+  })
   return {
     layers: [
       layer('summary', 30, 25, 40, 30),
       ...cams.map(({ id }, i) => layer(id, i < 2 ? 1.3 : 98.7 - w, i % 2 ? 43 : 41 - h, w, h)),
       layer('forecast', 0, 70, 100, summer ? 29 : 24.5),
+      { ...layer('synopsis', 25, 2, 50, 21), visible: !summer },
+      ...stats,
       layer('ticker', 0, 94.5, 100, 5.5),
     ],
     forecast: { style: 'Fade', periods: 10, rows: 1, icons: true, trends: true, freezing: true, color: true, quote: true },
@@ -88,8 +97,13 @@ export function readLayout(defaults: Layout): Layout {
 export function parseLayout(value: unknown, defaults: Layout): Layout | null {
   try {
     let { layers, forecast, ticker } = value as Layout
-    if (!Array.isArray(layers) || layers.length !== defaults.layers.length ||
-      !defaults.layers.every(d => layers.some(l => l.id === d.id))) return null
+    if (!Array.isArray(layers)) return null
+    // Older local layouts and TV codes predate the synopsis and standalone stats.
+    // Preserve their stacking order and leave the new overlays switched off.
+    let missing = defaults.layers.filter(d => !layers.some(l => l.id === d.id))
+    if (missing.some(l => l.id !== 'synopsis' && !l.id.startsWith('stat:')) ||
+      layers.length + missing.length !== defaults.layers.length) return null
+    layers = [...layers, ...missing.map(l => ({ ...l, visible: false }))]
     let clean = layers.map((layer) => {
       if (![layer.x, layer.y, layer.w, layer.h, layer.opacity, layer.radius].every(Number.isFinite) ||
         typeof layer.visible !== 'boolean' || typeof layer.label !== 'boolean') throw Error('Invalid layer')

@@ -127,6 +127,7 @@ export function TvPage(handle: Handle<TvPageProps>) {
                   }))
                 : []
             }
+            synopsis={r?.synopsis ?? null}
             ticker={r ? tickerItems(r) : []}
             cams={WEBCAMS}
             snowReportHref={routes.api.snowReport.href()}

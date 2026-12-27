@@ -37,6 +37,7 @@ export interface TvBoardProps {
   summer: boolean
   forecast: ForecastDayLite[]
   summerForecast: SummerDayLite[]
+  synopsis?: string | null
   ticker: TickerItem[]
   cams: Array<{ id: string; name: string; url: string }>
   snowReportHref: string
@@ -118,6 +119,25 @@ const style = css({
     background: 'linear-gradient(transparent, rgb(0 0 0 / 0.66))',
     fontSize: 'min(4.7cqw, 12cqh)', fontWeight: 600, letterSpacing: '0.01em',
   },
+  '& .replay': { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' },
+  '& .replay[hidden]': { display: 'none' },
+  '& .age': {
+    position: 'absolute', top: '5%', right: '3%', padding: '0.3em 0.55em',
+    background: 'rgb(5 8 12 / 0.8)', borderRadius: 'var(--radius-s)', font: '600 min(5cqw, 10cqh) var(--font-mono)',
+  },
+  '& .overlay': {
+    background: 'rgb(5 8 12 / 0.78)', borderRadius: 'var(--radius-m)', overflow: 'hidden',
+    display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center',
+  },
+  '& .overlay .heading': {
+    color: 'var(--route-on-dark)', font: '500 min(10cqw, 16cqh) var(--font-mono)',
+    textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '0.3em',
+  },
+  '& .overlay strong': { fontFamily: 'var(--font-cond)', lineHeight: 1, textAlign: 'center', maxWidth: '94%', textWrap: 'balance' },
+  '& .overlay small': { fontSize: '0.52em', fontWeight: 500 },
+  '& .overlay .wind': { display: 'block', whiteSpace: 'nowrap' },
+  '& .synopsis .heading': { fontSize: 'min(2cqw, 9cqh)' },
+  '& .synopsis p': { width: '94%', textAlign: 'center', lineHeight: 1.26, textWrap: 'pretty' },
   '& .board': { display: 'flex', alignItems: 'center', flexDirection: 'column', justifyContent: 'center' },
   '& .board.Fade::before': {
     content: '""', position: 'absolute', inset: '-55% 0 0', zIndex: -1,
@@ -147,7 +167,7 @@ const style = css({
   '& .day .temps': { display: 'flex', gap: '0.6em', textAlign: 'center' },
   '& .day .temps b': { display: 'block', fontFamily: 'var(--font-cond)', fontWeight: 600, fontSize: '2em', color: '#fff' },
   '& .notice': {
-    position: 'absolute', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 15,
+    position: 'absolute', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 20,
     color: 'var(--down)', background: 'var(--panel)', padding: '6px 12px',
   },
   '& .ticker': { overflow: 'hidden', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' },
@@ -164,10 +184,47 @@ function summerDayLabel(date: string, index: number): string {
   return new Date(`${date}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'short' })
 }
 
+function GnormReplay(handle: Handle) {
+  let canvas: HTMLCanvasElement
+  let age: HTMLElement
+  handle.queueTask(() => {
+    let reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+    let playback: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+    function stop() {
+      clearTimeout(timer)
+      playback?.abort()
+    }
+    function sync() {
+      stop()
+      if (document.hidden || reducedMotion.matches || handle.signal.aborted) return
+      // Show the live view first and keep archive traffic off the initial load.
+      timer = setTimeout(() => {
+        playback = new AbortController()
+        let signal = playback.signal
+        import('./tv-gnorm.ts').then(({ playGnorm }) => {
+          if (!signal.aborted) return playGnorm(canvas, age, signal)
+        }).catch(() => {}) // Keep the live image when replay is unavailable.
+      }, 3000)
+    }
+    reducedMotion.addEventListener('change', sync, { signal: handle.signal })
+    document.addEventListener('visibilitychange', sync, { signal: handle.signal })
+    handle.signal.addEventListener('abort', stop)
+    sync()
+  })
+  return () => (
+    <>
+      <canvas class="replay" width={640} height={360} hidden mix={ref(node => { canvas = node })} />
+      <span class="age" mix={ref(node => { age = node })}>Now</span>
+    </>
+  )
+}
+
 export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Handle<TvBoardProps>) {
   let forecast = handle.props.forecast
   let summerForecast = handle.props.summerForecast
   let ticker = handle.props.ticker
+  let synopsis = handle.props.synopsis
   let error = handle.props.error
   let stamp = Date.now()
   let loaded = new Set<string>()
@@ -204,6 +261,7 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
         let data = (await res.json()) as TickerSource & { forecast: ForecastDayLite[] }
         forecast = data.forecast
         ticker = tickerItems(data)
+        synopsis = data.synopsis
       }
       error = null
     } catch (caught) {
@@ -334,7 +392,10 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
     let settings = layout.forecast
     let stats = ticker.filter(t => ['New snow', '24 h', 'Base'].includes(t.label))
     let items = ticker.filter(t => layout.ticker.fields.includes(t.label))
-    let layers = layout.layers.filter(l => (conditions || l.id !== 'summary') && (!summer || l.id !== 'ticker'))
+    let layers = layout.layers.filter(({ id }) => {
+      if (id === 'summary') return conditions
+      return !summer || (id !== 'ticker' && id !== 'synopsis' && !id.startsWith('stat:'))
+    })
     let periods = (summer ? summerForecast : forecast).slice(0, settings.periods)
     // Bound the type by both dimensions, including the space each optional row takes.
     let rows = Math.min(settings.rows, Math.max(1, periods.length))
@@ -359,6 +420,42 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
           ) : null}
         </div>
       )
+      if (id === 'synopsis') {
+        let text = synopsis || 'Weather synopsis unavailable'
+        let lines = Math.max(1, Math.ceil(Math.sqrt(text.length / 15)))
+        return (
+          <div key={id} data-layer={id} class="overlay synopsis" style={position}>
+            <span class="heading">Weather synopsis</span>
+            <p style={{ fontSize: 'min(' + 160 * lines / Math.max(60, text.length) + 'cqw, ' + 59 / lines + 'cqh)' }}>{text}</p>
+          </div>
+        )
+      }
+      if (id.startsWith('stat:')) {
+        let field = id.slice(5)
+        let value = ticker.find(t => t.label === field)?.value ?? '–'
+        let parts = /^(-?[0-9.]+)(.*)$/.exec(value)
+        let number = parts?.[1] ?? value
+        let unit = parts?.[2] ?? ''
+        let wind = field === 'Wind'
+        let width = 160 / Math.max(4, number.length + (wind ? 0 : unit.length / 2))
+        let height = wind ? 46 : 60
+        if (field === 'Sky') {
+          // A description like "Cloudy with sunny periods" needs several lines.
+          let longest = Math.max(...value.split(/\s+/).map(word => word.length))
+          let columns = Math.max(5, longest, Math.ceil(Math.sqrt(value.length * 3)))
+          width = 155 / columns
+          height = 62 / Math.max(1, Math.ceil(value.length / columns))
+        }
+        let windSize = 'min(' + Math.min(13, 165 / unit.trim().length) + 'cqw, 18cqh)'
+        return (
+          <div key={id} data-layer={id} class="overlay" style={position}>
+            {layer.label ? <span class="heading">{field}</span> : null}
+            <strong style={{ fontSize: 'min(' + width + 'cqw, ' + height + 'cqh)' }}>
+              {number}{unit ? <small class={wind ? 'wind' : undefined} style={wind ? { fontSize: windSize } : undefined}>{unit}</small> : null}
+            </strong>
+          </div>
+        )
+      }
       if (id === 'ticker') return (
         <div key={id} data-layer={id} class="ticker" aria-hidden="true"
           style={{ ...position, background: 'rgb(5 8 12 / ' + layout.ticker.shade + '%)' }}>
@@ -423,6 +520,7 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
               loaded.add(id)
               handle.update()
             })} />
+          {id === 'gnorm' && showCameras && loaded.has(id) ? <GnormReplay /> : null}
           {layer.label ? <figcaption>{cam.name}</figcaption> : null}
         </figure>
       )
@@ -460,6 +558,7 @@ export const TvBoard = clientEntry(import.meta.url, function TvBoard(handle: Han
 })
 
 export interface TickerSource {
+  synopsis?: string | null
   weather: { alpineTemp?: number; condition?: string; windSpeed?: number; windDirection?: string }
   snow: {
     newSnow?: number

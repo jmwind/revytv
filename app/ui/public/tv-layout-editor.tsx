@@ -42,11 +42,17 @@ function icon(name: keyof typeof paths) {
 }
 
 const dimensions = { x: 'Left', y: 'Top', w: 'Width', h: 'Height' }
-const names: Record<string, string> = { forecast: 'Daily forecast', ticker: 'Snow ticker', summary: 'Mountain summary' }
+const names: Record<string, string> = { synopsis: 'Weather synopsis', forecast: 'Daily forecast', ticker: 'Snow ticker', summary: 'Mountain summary' }
+
+function layerIcon(id: string) {
+  if (id === 'synopsis' || id === 'forecast') return 'forecast'
+  if (id.startsWith('stat:') || id === 'summary') return 'summary'
+  return id === 'ticker' ? 'ticker' : 'camera'
+}
 
 export function LayoutEditor(handle: Handle<Props>) {
   let { stage, cams, summer } = handle.props
-  let labels = { ...names, ...Object.fromEntries(cams.map(c => [c.id, c.name])) }
+  let labels = { ...names, ...Object.fromEntries(TICKER_FIELDS.map(f => ['stat:' + f, f])), ...Object.fromEntries(cams.map(c => [c.id, c.name])) }
   let selected = handle.props.layers.find(l => l.visible && l.id !== 'summary')?.id ?? 'forecast'
   let draft = handle.props.layout
   let presets = layoutPresets(handle.props.defaults)
@@ -345,7 +351,7 @@ export function LayoutEditor(handle: Handle<Props>) {
       <>
         {range('Scroll time', t.seconds, 10, 120, ' s', seconds => ({ ...draft, ticker: { ...t, seconds } }))}
         {range('Background', t.shade, 0, 100, '%', shade => ({ ...draft, ticker: { ...t, shade } }))}
-        <div class="checks">
+        <div class="checks" role="group" aria-label="Snow ticker fields">
           {TICKER_FIELDS.map(field => {
             let active = t.fields.includes(field)
             return check(field, active, value => {
@@ -374,7 +380,7 @@ export function LayoutEditor(handle: Handle<Props>) {
               })}>
               <span class="mini" aria-hidden="true">
                 {layout.layers.filter(l => l.visible && handle.props.layers.some(layer => layer.id === l.id)).map(l => (
-                  <span key={l.id} class={names[l.id] ? l.id : 'camera'} style={boxStyle(l)} />
+                  <span key={l.id} class={layerIcon(l.id)} style={boxStyle(l)} />
                 ))}
               </span>
               <span class="preset-name">{name}{name === active?.name ? icon('save') : null}</span>
@@ -459,10 +465,10 @@ export function LayoutEditor(handle: Handle<Props>) {
               <>
                 <section>
                   <h2>Layers <span>{layers.filter(l => l.visible).length} visible</span></h2>
-                  {layers.map(l => (
+                  {layers.filter(l => l.visible || !l.id.startsWith('stat:')).map(l => (
                     <div key={l.id} class={'row layer' + (selected === l.id ? ' selected' : '') + (l.visible ? '' : ' muted')}>
                       <button class="pick" aria-pressed={l.id === selected} mix={on('click', () => select(l.id))}>
-                        {icon(l.id === 'ticker' || l.id === 'summary' || l.id === 'forecast' ? l.id : 'camera')}
+                        {icon(layerIcon(l.id))}
                         <span>{labels[l.id]}</span>
                       </button>
                       <button class="square" aria-label={(l.visible ? 'Hide ' : 'Show ') + labels[l.id]}
@@ -472,6 +478,21 @@ export function LayoutEditor(handle: Handle<Props>) {
                     </div>
                   ))}
                 </section>
+                {!summer ? (
+                  <section>
+                    <h2>Standalone stats</h2>
+                    <div class="checks" role="group" aria-label="Standalone stats">
+                      {TICKER_FIELDS.map(field => {
+                        let id = 'stat:' + field
+                        let active = draft.layers.find(l => l.id === id)!.visible
+                        return check(field, active, visible => {
+                          if (visible) selected = id
+                          edit(updateLayer(draft, id, { visible }))
+                        })
+                      })}
+                    </div>
+                  </section>
+                ) : null}
                 <section key={selected}>
                   <h3>{labels[selected]}</h3>
                   <span class="caption">Position & size <span>% of screen</span></span>
@@ -510,6 +531,7 @@ export function LayoutEditor(handle: Handle<Props>) {
                 <section>
                   <h2>Appearance</h2>
                   {range('Opacity', current.opacity, 10, 100, '%', opacity => updateLayer(draft, selected, { opacity }))}
+                  {selected.startsWith('stat:') ? check('Show label', current.label, label => patch({ label })) : null}
                   {camera ? (
                     <>
                       {range('Corners', current.radius, 0, 48, ' px', radius => updateLayer(draft, selected, { radius }))}

@@ -86,7 +86,9 @@ Nov 1 to Apr 20 axis so they register.
 - Deltas: arrow glyph (drawn SVG) + absolute value, coloured `--up`/`--down`; unchanged shows
   "±0" in `--ink-3`. Revision sparklines use the same colours.
 - Forecast day: a `<button>` with `aria-expanded`; selected state is `--route-soft` fill with a
-  2px inset route line; details expand inline beneath the strip (no modal).
+  2px inset route line. It opens a compact native `<dialog>` (a bottom sheet on phones).
+- Forecast history: every recorded forecast as a point on a true time axis with four day/time
+  labels. Tap, drag or arrow keys pick a point (`--route`); one reading below shows its figures.
 - Nav: brand mark in `--route`, links in `--ink-2`, current page underlined with a 2px route
   line via inset box-shadow.
 - Tables: header row on a 1px `--ink` rule, body rows on `--rule-2`, numeric cells right-aligned

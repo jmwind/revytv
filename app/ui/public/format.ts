@@ -27,12 +27,6 @@ export function signed(n: number): string {
   return '0'
 }
 
-export function freezingLabel(level: number | 'valley bottom' | null | undefined): string | null {
-  if (level == null) return null
-  if (level === 'valley bottom') return 'Freezing at valley bottom'
-  return `Freezing ${level} m`
-}
-
 export function freezingShort(level: number | 'valley bottom' | null | undefined): string {
   if (level == null) return '–'
   if (level === 'valley bottom') return 'Valley'

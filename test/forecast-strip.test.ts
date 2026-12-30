@@ -3,7 +3,7 @@ import { jsx } from 'remix/component/jsx-runtime'
 import { renderToString } from 'remix/component/server'
 import { describe, it } from 'remix/test'
 
-import { ForecastStrip, type ForecastDayLite } from '../app/ui/public/forecast-strip.tsx'
+import { ForecastStrip, RevisionChart, type ForecastDayLite } from '../app/ui/public/forecast-strip.tsx'
 
 async function profile(...levels: ForecastDayLite['freezingLevel'][]) {
   let days = levels.map((freezingLevel, i) => ({
@@ -44,5 +44,29 @@ describe('Forecast amounts', () => {
     let html = await renderToString(jsx(ForecastStrip, { days }))
     assert.ok(!/cumulative|running/i.test(html))
     assert.ok(!/>(8|15)</.test(html))
+  })
+})
+
+describe('Forecast history', () => {
+  let revision = (firstSeen: string, amount: number) => ({ firstSeen, amount, freezingLevel: 900 })
+  let render = (history: ReturnType<typeof revision>[]) => renderToString(jsx(RevisionChart, { history }))
+
+  it('spaces points by time, labels the range and starts on the newest forecast', async () => {
+    let html = await render([
+      revision('2026-01-01T20:00:00Z', 2),
+      revision('2026-01-02T20:00:00Z', 8),
+      revision('2026-01-05T20:00:00Z', 5),
+    ])
+    assert.deepEqual(html.match(/points="([^"]*)"/)?.[1]?.split(' ').map((p) => Number(p.split(',')[0])), [0, 25, 100])
+    let axis = html.slice(html.indexOf('class="axis"'), html.indexOf('class="reading"'))
+    assert.deepEqual(axis.match(/Jan \d/g), ['Jan 1', 'Jan 2', 'Jan 4', 'Jan 5'])
+    let reading = html.slice(html.indexOf('class="reading"')).replace(/<[^>]*>/g, '')
+    assert.ok(reading.includes('Jan 5') && reading.includes('5 cm') && reading.includes('-3'))
+  })
+
+  it('shows the figures alone for one forecast, and says when there are none', async () => {
+    let one = await render([revision('2026-01-01T20:00:00Z', 2)])
+    assert.ok(!one.includes('role="slider"') && one.includes('2 cm'))
+    assert.ok((await render([])).includes('No recorded forecasts'))
   })
 })

@@ -1,11 +1,10 @@
 import { clientEntry, css, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { Arrow, Close, WeatherIcon, weatherKind } from './icons.tsx'
+import { Arrow, ChevronRight, Close, WeatherIcon, weatherKind } from './icons.tsx'
 import {
   formatDateTime,
   formatShortDate,
-  freezingLabel,
   freezingShort,
   signed,
   trendOf,
@@ -273,7 +272,7 @@ const dialogStyle = css({
   borderRadius: 'var(--radius-m)',
   background: 'var(--panel)',
   color: 'var(--ink)',
-  width: 'min(94vw, 860px)',
+  width: 'min(94vw, 480px)',
   maxHeight: '90vh',
   overflow: 'auto',
   boxShadow: '0 24px 64px rgb(0 0 0 / 0.42)',
@@ -289,69 +288,214 @@ const dialogStyle = css({
   },
 })
 
+const CHART_H = 72
+
 const detailStyle = css({
-  padding: '18px 22px 22px',
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr)',
-  gap: '18px 32px',
-  '& header': {
-    gridColumn: '1 / -1',
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: '12px',
-    paddingBottom: '12px',
-    borderBottom: '1px solid var(--rule)',
-  },
-  '& header h3': { fontFamily: 'var(--font-serif)', fontSize: '24px', fontWeight: 400 },
+  padding: '14px 18px 16px',
+  '& header': { display: 'flex', alignItems: 'baseline', gap: '10px' },
+  '& header h3': { fontFamily: 'var(--font-serif)', fontSize: '22px', fontWeight: 400 },
   '& header .date': { fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--ink-2)' },
-  '& header button': {
-    marginLeft: 'auto',
+  '& button': {
     appearance: 'none',
     background: 'none',
     border: '1px solid var(--rule)',
     borderRadius: 'var(--radius-s)',
-    width: '28px',
-    height: '28px',
+    width: '32px',
+    height: '32px',
     display: 'grid',
     placeItems: 'center',
     cursor: 'pointer',
     color: 'var(--ink-2)',
   },
-  '& header button:hover': { color: 'var(--ink)', borderColor: 'var(--ink-3)' },
-  '& dl': {
-    margin: 0,
-    display: 'grid',
-    gridTemplateColumns: 'auto 1fr',
-    gap: '8px 16px',
-    alignContent: 'start',
+  '& button:hover:not(:disabled)': { color: 'var(--ink)', borderColor: 'var(--ink-3)' },
+  '& button:disabled': { opacity: 0.35, cursor: 'default' },
+  '& header button': { marginLeft: 'auto', alignSelf: 'center' },
+  '& .desc': { fontFamily: 'var(--font-serif)', fontSize: '15px', color: 'var(--ink-2)', lineHeight: 1.4, textWrap: 'pretty' },
+  // The side margins leave room for the first and last time labels, centred on their points.
+  '& .revisions': {
+    position: 'relative',
+    height: `${CHART_H}px`,
+    margin: '18px 32px 0',
+    cursor: 'pointer',
+    touchAction: 'pan-y',
   },
-  '& dt': {
+  '& .revisions::before': { content: '""', position: 'absolute', inset: '-10px -32px' },
+  '& .revisions svg': { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' },
+  '& .revisions i': {
+    position: 'absolute',
+    width: '5px',
+    height: '5px',
+    borderRadius: '50%',
+    background: 'currentColor',
+    transform: 'translate(-50%, -50%)',
+    pointerEvents: 'none',
+  },
+  '& .revisions i.on': {
+    width: '13px',
+    height: '13px',
+    background: 'var(--route)',
+    border: '2px solid var(--panel)',
+    boxShadow: '0 0 0 1.5px var(--route)',
+  },
+  '& .axis': {
+    position: 'relative',
+    height: '32px',
+    margin: '14px 32px 0',
     fontFamily: 'var(--font-mono)',
-    fontSize: '11px',
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em',
-    color: 'var(--ink-3)',
-    paddingTop: '2px',
-  },
-  '& dd': { margin: 0, fontWeight: 600 },
-  '& dd.desc': { fontFamily: 'var(--font-serif)', fontSize: '15px', fontWeight: 400, color: 'var(--ink)', lineHeight: 1.5, textWrap: 'pretty' },
-  '& table': { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' },
-  '& th': {
-    textAlign: 'left',
-    fontWeight: 500,
     fontSize: '10.5px',
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em',
-    color: 'var(--ink-3)',
-    padding: '4px 8px 6px 0',
-    borderBottom: '1px solid var(--rule-strong)',
+    lineHeight: 1.35,
+    color: 'var(--ink-2)',
   },
-  '& td': { padding: '6px 8px 6px 0', borderBottom: '1px solid var(--rule-2)' },
-  '& td.n, & th.n': { textAlign: 'right', paddingRight: 0 },
-  '& .big-spark': { margin: '4px 0 12px', color: 'var(--ink)' },
-  '& .empty': { color: 'var(--ink-2)' },
-  '@media (max-width: 720px)': { gridTemplateColumns: '1fr' },
+  '& .axis span': { position: 'absolute', transform: 'translateX(-50%)', textAlign: 'center', whiteSpace: 'nowrap' },
+  '& .axis small': { display: 'block', fontSize: 'inherit', color: 'var(--ink-3)' },
+  '& .reading': {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) 40px',
+    alignItems: 'center',
+    gap: '2px 6px',
+    minHeight: '53px',
+    textAlign: 'center',
+    marginTop: '12px',
+    paddingTop: '12px',
+    borderTop: '1px solid var(--rule)',
+  },
+  '& .reading .when': { gridColumn: 2, fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--ink-2)' },
+  '& .reading .values': {
+    gridColumn: 2, display: 'flex', alignItems: 'baseline', justifyContent: 'center', flexWrap: 'wrap', gap: '0 12px',
+  },
+  '& .reading .values b': { fontSize: '22px', fontWeight: 600 },
+  '& .reading button': { gridArea: '1 / 3 / 3', width: '40px', height: '40px' },
+  '& .reading .back': { gridColumn: 1 },
+  '& .reading .back svg': { transform: 'rotate(180deg)' },
 })
+
+// Every recorded forecast for one period on a true time axis. Tapping, dragging or the
+// arrow keys pick a point; its figures show below. The newest is picked at first.
+export function RevisionChart(handle: Handle<{ history: Revision[] }>) {
+  let picked: number | null = null
+
+  let pick = (i: number) => {
+    let next = Math.max(0, Math.min(handle.props.history.length - 1, i))
+    if (next === picked) return
+    picked = next
+    handle.update()
+  }
+
+  return () => {
+    let { history } = handle.props
+    let last = history.length - 1
+    let at = picked ?? last
+    let reading = history[at]
+    if (!reading) return <p class="desc">No recorded forecasts for this day yet.</p>
+
+    let times = history.map((h) => Date.parse(h.firstSeen))
+    let start = times[0]!
+    let span = times[last]! - start || 1
+    let xs = times.map((t) => ((t - start) / span) * 100)
+    let amounts = history.map((h) => h.amount)
+    let min = Math.min(...amounts)
+    let range = Math.max(...amounts) - min
+    let ys = amounts.map((v) => (range ? (1 - (v - min) / range) * CHART_H : CHART_H / 2))
+    let { direction } = trendOf(history)
+    let change = at > 0 ? reading.amount - history[at - 1]!.amount : null
+
+    let pickNearest = (event: PointerEvent, plot: HTMLElement) => {
+      let box = plot.getBoundingClientRect()
+      let x = ((event.clientX - box.left) / box.width) * 100
+      let nearest = last
+      for (let i = last; i >= 0; i--) {
+        if (Math.abs(xs[i]! - x) < Math.abs(xs[nearest]! - x)) nearest = i
+      }
+      pick(nearest)
+    }
+
+    return (
+      <>
+        {last > 0 ? (
+          <>
+            <div
+              class="revisions"
+              role="slider"
+              tabIndex={0}
+              aria-label="Recorded forecast"
+              aria-valuemin={1}
+              aria-valuemax={history.length}
+              aria-valuenow={at + 1}
+              aria-valuetext={`${formatDateTime(reading.firstSeen)}, ${reading.amount} cm`}
+              style={{ color: `var(--${direction})` }}
+              mix={[
+                on('pointerdown', (event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  pickNearest(event, event.currentTarget)
+                }),
+                on('pointermove', (event) => {
+                  if (event.buttons) pickNearest(event, event.currentTarget)
+                }),
+                on('keydown', (event) => {
+                  let to = {
+                    ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: last,
+                  }[event.key]
+                  if (to == null) return
+                  event.preventDefault()
+                  pick(to)
+                }),
+              ]}
+            >
+              <svg viewBox={`0 0 100 ${CHART_H}`} preserveAspectRatio="none" aria-hidden="true">
+                <line x1={xs[at]} x2={xs[at]} y1="-8" y2={CHART_H + 10} stroke="var(--route)"
+                  stroke-opacity="0.5" vector-effect="non-scaling-stroke" />
+                <polyline points={xs.map((x, i) => `${x},${ys[i]}`).join(' ')} fill="none" stroke="currentColor"
+                  stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+              </svg>
+              {xs.map((x, i) => (
+                <i key={i} style={{ left: `${x}%`, top: `${ys[i]}px` }}></i>
+              ))}
+              <i class="on" style={{ left: `${xs[at]}%`, top: `${ys[at]}px` }}></i>
+            </div>
+            <div class="axis" aria-hidden="true">
+              {/* Four even ticks fit the narrowest phone without touching. */}
+              {[0, 1, 2, 3].map((i) => {
+                let [day, time] = formatDateTime(new Date(start + (span * i) / 3).toISOString()).split(', ')
+                return (
+                  <span key={i} style={{ left: `${(i / 3) * 100}%` }}>
+                    {day}
+                    <small>{time}</small>
+                  </span>
+                )
+              })}
+            </div>
+          </>
+        ) : null}
+        <div class="reading">
+          <span class="when">
+            {formatDateTime(reading.firstSeen)} · {at + 1}/{history.length}
+          </span>
+          <div class="values">
+            <b>{reading.amount} cm</b>
+            {change != null ? (
+              <span class={change > 0 ? 'delta-up' : change < 0 ? 'delta-down' : 'delta-flat'}>
+                {change ? signed(change) : '±0'}
+              </span>
+            ) : null}
+            <span>Freezing {freezingShort(reading.freezingLevel)}</span>
+          </div>
+          {last > 0 ? (
+            <>
+              <button type="button" class="back" aria-label="Earlier forecast" disabled={at === 0}
+                mix={on('click', () => pick(at - 1))}>
+                <ChevronRight size={14} />
+              </button>
+              <button type="button" aria-label="Later forecast" disabled={at === last}
+                mix={on('click', () => pick(at + 1))}>
+                <ChevronRight size={14} />
+              </button>
+            </>
+          ) : null}
+        </div>
+      </>
+    )
+  }
+}
 
 export const ForecastStrip = clientEntry(
   import.meta.url,
@@ -538,66 +682,13 @@ export const ForecastStrip = clientEntry(
               <div mix={detailStyle}>
                 <header>
                   <h3 id={`${handle.id}-detail-title`}>{open.day}</h3>
-                  <span class="date">{open.actualDate ?? ''}</span>
+                  <span class="date">{open.actualDate ? formatShortDate(open.actualDate) : ''}</span>
                   <button type="button" aria-label="Close details" mix={on('click', hide)}>
                     <Close size={14} />
                   </button>
                 </header>
-                <dl>
-                  <dt>Forecast</dt>
-                  <dd>{open.amount} cm</dd>
-                  <dt>Revisions</dt>
-                  <dd>
-                    {open.history.length > 1
-                      ? `${signed(trendOf(open.history).change)} cm over ${open.history.length} updates`
-                      : 'No revisions yet'}
-                  </dd>
-                  <dt>Freezing</dt>
-                  <dd>{freezingLabel(open.freezingLevel)?.replace('Freezing ', '') ?? '–'}</dd>
-                  {open.description ? (
-                    <>
-                      <dt>Outlook</dt>
-                      <dd class="desc">{open.description}</dd>
-                    </>
-                  ) : null}
-                </dl>
-                <div>
-                  {open.history.length > 1 ? (
-                    <div class="big-spark">
-                      <Sparkline history={open.history} width={420} height={56} />
-                    </div>
-                  ) : null}
-                  {open.history.length > 0 ? (
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Recorded</th>
-                          <th class="n">Snow</th>
-                          <th class="n">Change</th>
-                          <th class="n">Freezing</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {open.history.map((h, i) => {
-                          let prev = i > 0 ? open!.history[i - 1]!.amount : h.amount
-                          let change = h.amount - prev
-                          return (
-                            <tr key={h.firstSeen}>
-                              <td>{formatDateTime(h.firstSeen)}</td>
-                              <td class="n">{h.amount} cm</td>
-                              <td class={`n ${change > 0 ? 'delta-up' : change < 0 ? 'delta-down' : 'delta-flat'}`}>
-                                {i === 0 ? '–' : signed(change)}
-                              </td>
-                              <td class="n">{freezingShort(h.freezingLevel)}</td>
-                            </tr>
-                          )
-                        }).reverse()}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <p class="empty">No recorded revisions for this day yet.</p>
-                  )}
-                </div>
+                {open.description ? <p class="desc">{open.description}</p> : null}
+                <RevisionChart history={open.history} />
               </div>
             ) : null}
           </dialog>

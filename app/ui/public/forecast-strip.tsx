@@ -591,7 +591,7 @@ export const ForecastStrip = clientEntry(
                               <td class="n">{freezingShort(h.freezingLevel)}</td>
                             </tr>
                           )
-                        })}
+                        }).reverse()}
                       </tbody>
                     </table>
                   ) : (

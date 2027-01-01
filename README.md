@@ -258,6 +258,99 @@ For a study:
   from reset and any later missing readings. Compare separately with the `newsnow:D` peak
   and its time. Neither proves the final total. No change to Audit cutoffs or scoring.
 
+### Private three-model study (off by default)
+
+No page, alert, Audit or resort fetch uses this archive. A dedicated Vercel
+[Schedule](https://vercel.com/docs/schedules) sends `mountain-shadow` to
+`api/shadow-schedule.ts` daily at 20:15 UTC. Even disabled, allow for one no-op
+queue invocation/day; without the production-only start date it does **no**
+weather requests, Redis operations or delayed sends.
+
+1. Before enabling, confirm actual private/noncommercial, no advertising,
+   subscription, promotion or undisclosed commercial research use under the
+   [Open-Meteo terms](https://open-meteo.com/en/terms). Free pages alone do not
+   establish this. Check current shared IP limits, Vercel schedule/queue and
+   function allowances, and Upstash memory/commands including ongoing report
+   checks. Budget six requests/day (up to twelve; weighted calls can differ),
+   two invocations/day plus redelivery, under 2k normal Redis commands/month,
+   and reserve 100 kB/day plus overhead for 731 days. Collection is daily even
+   outside winter unless disabled. **Stop for approval** if paid access is needed;
+   this adapter only supports the free Single Runs endpoint.
+2. Choose a future UTC date `FIRST` and set `SHADOW_FIRST_SLOT=YYYY-MM-DD`
+   to that date in Vercel **Production only**, with the existing `KV_REST_API_URL`
+   and `KV_REST_API_TOKEN`. Redeploy before that day's 20:15 UTC. Check the
+   production deployment's schedule, topic, queue consumer and function logs.
+   The first forecast target is the following date. Remove the variable and
+   redeploy to stop collection. No manual replay or backfill.
+3. In a trusted terminal with the same KV URL and a **read-only** token exported
+   (no competing `UPSTASH_REDIS_REST_*` overrides), run
+   `npm run -s shadow -- delivery FIRST` after 22:00 UTC on the first slot and
+   on slot 14 (FIRST + 13 days). Use the original date even after outages. Without
+   KV variables the CLI refuses to run. This command reads **only** job and
+   attempt metadata, never forecasts or outcomes. Expect six `saved` receipts per
+   day, latency from scheduled time including jitter, wind completeness, HTTP or
+   failure status. Missing jobs/attempts count against coverage; success needs
+   ≥13/14 on each arm. Missing metadata after a crash is not proof of delivery.
+
+`app/server/shadow.ts` pins the Dec 15 2026 12Z [Single Runs](https://open-meteo.com/en/docs/single-runs-api)
+probe geometry. Each of HRDPS West, Continental and ECMWF IFS gets two batches:
+land at the Ripper Top proxy (1,950 m) and airport (444 m), and nearest native
+centre/west/east/airport with fixed-cell elevation twins. Grid coordinates and
+native elevation are checked against the frozen panel, not inferred from the
+adjusted elevation. IFS centre and west share one cell. Reject drift, missing
+core bins or wrong units. Optional 700 hPa wind is null if incomplete; use
+Continental vectors, not 10 m wind or an assumed windward side. Neighbours
+are diagnostic only. A shared upstream outage can affect all three.
+
+The D−1 12Z request must complete strictly before D−1 22Z. Sum 24 hour-ending
+increments +11…34 (23Z through D 22Z), the 15:00–15:00 Revelstoke reset window.
+Three concurrent requests, 7 s each, one delayed recovery around 21:15 UTC for
+missing/transient arms, no immediate retries on 429. First valid receipt wins
+(`SET NX EX`, `shadow:v1:production:<target>:<run>:<model>:<selector>`); job
+claims and `:delivery:1`/`:delivery:2` metadata expire separately on the same TTL.
+Run time is initialization, not publication time. Parse time is not gauge time.
+
+**Offline, only after separate authorization.** Never inspect Jan 2–Feb 28 2027
+outcomes or use the March 1 checkpoint. The earliest accepted study target is
+March 4 (reads D−2); select new, disjoint storms. Pre-register contiguous training
+and unseen holdout dates and keep outputs private under ignored `data/`:
+
+```
+npm run -s shadow -- freeze FIRST START TRAIN_THROUGH > data/candidate.json
+npm run -s shadow -- score data/candidate.json END [airport.geojson] > data/study.json
+```
+
+Replace dates with YYYY-MM-DD; omit the optional argument or supply a later,
+authorized [ECCC climate-hourly](https://api.weather.gc.ca/collections/climate-hourly)
+GeoJSON FeatureCollection. Include station 1176755 and pad extraction dates:
+match on `UTC_DATE`, not local date. Require 24 unique unflagged precipitation
+hours. Airport error is predicted minus observed total water (mm), never an input.
+
+Finish training with two clean dry days; keep the frozen file before seeing
+holdout. Threshold maximizes training CSI on API-implied snow water (IFS cm ÷ 0.7,
+not raw SWE), ties favour higher cutoffs. Depth candidate is IFS 10:1 vs API 7:1.
+Use independent and common dates, plus West → Continental → Audit fallback or
+abstention. Audit carries recorded revisions including numeric fallback; strict
+leads never replace an omitted latest line. Report last vs peak, age, ambiguous
+resets, checks >2 h apart, decreases, positive carry and lead cuts by band.
+Resolve reset timing if <80% clean or conclusions flip. Verify plot, publication
+lag, omitted-line meaning and weekday validity with the resort before interpretation.
+
+Only `eligible` combines delivery and skill gates. Require ≥60 paired clean days,
+≥10 storms separated by two dry days, ≥15 days ≥10 cm, ≥15 zeros, ≥90% paired
+availability. Powder needs precision ≥⅔, recall ≥½, dry false rate ≤10%, CSI
+≥0.10 above the strongest resort comparison and above the best raw model. Depth
+needs ≥10% MAE reduction vs the strongest baseline including training median.
+Require positive paired 95% lower gain bounds (2,000 storm/dry block resamples)
+and agreement including flags and peak sensitivity. Neither result publishes anything.
+
+Credits: [Open-Meteo](https://open-meteo.com/en/licence) and [ECMWF](https://www.ecmwf.int/en/forecasts/datasets/open-data),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); selected, elevation-adjusted,
+aggregated and converted here. Contains information licenced under the
+[Data Server End-use Licence](https://eccc-msc.github.io/open-data/en/licence/) of
+Environment and Climate Change Canada. No redistribution pending provider,
+experimental feed and RMR/RWDI rights review.
+
 ### Other feeds
 
 Below the official avalanche forecast, [Backcountry field reports](http://localhost:3000/#min)

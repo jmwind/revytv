@@ -8,6 +8,7 @@
     "dev": "NODE_ENV=development node --watch --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "start": "NODE_ENV=production node --env-file-if-exists=.env.local --import remix/node-tsx server.ts",
     "test": "NODE_ENV=test remix test",
+    "shadow": "node app/server/shadow-cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

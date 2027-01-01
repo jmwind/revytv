@@ -1,0 +1,15 @@
+{
+  "utc_offset_seconds": 0,
+  "timezone": "GMT",
+  "hourly_units": {
+    "time": "iso8601", "snowfall": "cm", "precipitation": "mm", "temperature_2m": "°C",
+    "wind_speed_700hPa": "km/h", "wind_direction_700hPa": "°"
+  },
+  "hourly": {
+    "snowfall": [null,null,null,null,null,null,null,null,null,null,99,0.7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1.4,99],
+    "precipitation": [null,null,null,null,null,null,null,null,null,null,99,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,99],
+    "temperature_2m": [null,null,null,null,null,null,null,null,null,null,0,-4,-4,-3,-4,-4,-4,-3,-2,-4,-4,-3,-2,-4,-4,-3,-2,-4,-4,-3,-2,-4,-4,-3,-2,0],
+    "wind_speed_700hPa": [null,null,null,null,null,null,null,null,null,null,0,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,0],
+    "wind_direction_700hPa": [null,null,null,null,null,null,null,null,null,null,0,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,270,0]
+  }
+}

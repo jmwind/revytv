@@ -7,6 +7,12 @@
         { "type": "queue/v2beta", "topic": "webcam-snapshots", "maxDeliveries": 4, "retryAfterSeconds": 30 }
       ]
     },
+    "api/shadow-schedule.ts": {
+      "maxDuration": 30,
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "mountain-shadow", "maxDeliveries": 3, "retryAfterSeconds": 30 }
+      ]
+    },
     "api/index.js": {
       "includeFiles": "{{app,public}/**,tsconfig.json,package.json,node_modules/**}",
       "maxDuration": 30
@@ -14,6 +20,10 @@
   },
   "crons": [{ "path": "/x", "schedule": "0 14 * * *" }],
   "schedules": {
+    "mountain-shadow": {
+      "schedule": "15 20 * * *",
+      "topic": "mountain-shadow"
+    },
     "webcam-snapshots": {
       "schedule": "1,21,41 * * * *",
       "topic": "webcam-snapshots"

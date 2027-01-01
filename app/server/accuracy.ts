@@ -28,6 +28,14 @@ export function calendarPeriod(query: URLSearchParams, now = new Date()) {
   }
   let requested = query.get('range')
   let range: 'season' | 'all' | null = requested === 'season' || requested === 'all' ? requested : null
+  // A shared day can outlive the rolling window or current season.
+  let selected = query.get('date')
+  if (!query.has('year') && range !== 'all' && selected && /^\d{4}-(0[1-9]|1[012])-\d{2}$/.test(selected)
+    && (selected < seasonStart || (!range && selected < shiftDate(through, -29)))) {
+    range = null
+    year = Number(selected.slice(0, 4))
+    month = Number(selected.slice(5, 7))
+  }
   let period = !range && Number.isInteger(year) && year >= 1001 && year <= 9998
     ? year + '-' + String(month).padStart(2, '0') : null
   let start = range === 'all' ? FIRST_REPORT_MONTH : seasonStart
@@ -41,22 +49,24 @@ export function calendarPeriod(query: URLSearchParams, now = new Date()) {
   }
   let lead = LEADS.find(n => n === Number(query.get('lead'))) ?? 1
   let view = VIEWS.find(name => name.toLowerCase() === query.get('view')) ?? VIEWS[0]
-  return { start, end, today, period, latest, lead, view, selected: query.get('date'), range, detail: query.get('detail') }
+  return { start, end, today, period, latest, lead, view, selected, range, detail: query.get('detail') }
 }
 
 export type CalendarPeriod = ReturnType<typeof calendarPeriod>
 
 // Only whole-day weekday records describe future days. Same-day Today and
 // Tonight records are partial periods and cannot be used to score a lead.
-export function snapshots(date: string, today: string, record?: Pick<ForecastRecord, 'history'> & { _isMock?: boolean }) {
+function timeline(date: string, today: string, record?: Pick<ForecastRecord, 'history'> & { _isMock?: boolean }) {
   let values = LEADS.map((): number | null => null)
-  if (!record || record._isMock || !Array.isArray(record.history)) return values
+  let changes = LEADS.map((): string | null => null)
+  if (!record || record._isMock || !Array.isArray(record.history)) return { forecasts: values, changes }
   let times = LEADS.map(() => -Infinity)
   let target = Date.parse(date)
   for (let entry of record.history) {
     let seen = Date.parse(entry.firstSeen)
     if (!Number.isFinite(seen) || !Number.isFinite(entry.amount) || entry.amount < 0) continue
-    let days = (target - getLocalDate(new Date(seen)).getTime()) / 86400000
+    let local = getLocalDate(new Date(seen))
+    let days = (target - local.getTime()) / 86400000
     // Old records occasionally contain a repeated weekday from a week
     // outside the resort's forecast window. Never carry those forward.
     if (days < 1 || days > LEADS.length) continue
@@ -66,15 +76,25 @@ export function snapshots(date: string, today: string, record?: Pick<ForecastRec
     if (seen > times[days - 1]!) {
       values[days - 1] = entry.amount
       times[days - 1] = seen
+      changes[days - 1] = formatDate(local)
     }
   }
   // The archive only stores changes. Carry a known amount forward, never
   // backward from a later revision. Wait for the cutoff day to finish.
   for (let i = values.length - 1; i >= 0; i--) {
-    if (shiftDate(date, -i - 1) >= today) values[i] = null
-    else values[i] ??= values[i + 1] ?? null
+    if (shiftDate(date, -i - 1) >= today) {
+      values[i] = null
+      changes[i] = null
+    } else if (values[i] == null) {
+      values[i] = values[i + 1] ?? null
+      changes[i] = changes[i + 1] ?? null
+    }
   }
-  return values
+  return { forecasts: values, changes }
+}
+
+export function snapshots(...args: Parameters<typeof timeline>) {
+  return timeline(...args).forecasts
 }
 
 export async function loadAccuracy({ start, end, today }: CalendarPeriod, store: KeyValueStore = storage): Promise<SnowDay[]> {
@@ -100,12 +120,11 @@ export async function loadAccuracy({ start, end, today }: CalendarPeriod, store:
       ? actual.newSnow : null
     let history = forecast && 'history' in forecast && (!forecast.date || forecast.date === date)
       ? forecast : undefined
-    return { date, actual: reading, forecasts: snapshots(date, today, history) }
+    return { date, actual: reading, ...timeline(date, today, history) }
   })
 }
 
-// Send one month of daily detail plus the eight summaries. Switching lead
-// times needs no requests, even as more seasons join the archive.
+// Group verified dates by winter.
 export function seasonSummary(days: SnowDay[]) {
   let paired = days.filter(day => day.actual != null && day.forecasts.some(n => n != null))
   let winters = Map.groupBy(paired, day => winterYear(day.date))

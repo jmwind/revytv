@@ -5,6 +5,7 @@ import { renderToString } from 'remix/component/server'
 
 import { CalendarPage } from '../app/actions/calendar-page.tsx'
 import { calendarPeriod, loadAccuracy, seasonSummary, snapshots } from '../app/server/accuracy.ts'
+import { createSnowReportService } from '../app/server/snow-report.ts'
 import { snowReportDate } from '../app/server/forecast-dates.ts'
 import { createMemoryStore } from '../app/server/storage.ts'
 import { difference, leadComparison, leadExample, metrics, plot, score, signedSnow, type SnowDay } from '../app/ui/public/accuracy.ts'
@@ -71,8 +72,66 @@ describe('forecast accuracy calendar', () => {
     }))
     assert.ok(html.includes('Daily detail · April 2026'))
     assert.equal(html.match(/data-day="/g)?.length, 15)
-    assert.ok(html.includes('1 season · 1 day compared'))
+    assert.ok(html.includes('1 of ' + days.length + ' days compared'))
     assert.ok(!html.includes('2026-10-31'))
+  })
+
+  it('opens an aged rolling or season link in the selected month', () => {
+    for (let range of ['', 'season']) {
+      let query = new URLSearchParams({ date: '2026-03-19', lead: '5', range })
+      let p = calendarPeriod(query, new Date('2027-01-01T19:00Z'))
+      assert.equal(p.period, '2026-03')
+      assert.equal(p.selected, '2026-03-19')
+      assert.equal(p.lead, 5)
+    }
+  })
+
+  it('opens on the latest matched day even if dry, and pins it in every forecast link', async () => {
+    let period = calendarPeriod(new URLSearchParams('year=2026&month=12'))
+    let value = [7, 0, null].map((actual, i) => ({ date: '2026-12-0' + (i + 1), actual, forecasts: [0] }))
+    let html = await renderToString(jsx(CalendarPage, {
+      shell: { stylesheetHref: '/app.css' }, period, calendar: { value, error: null },
+    }))
+    assert.ok(html.includes('Exactly as forecast'))
+    assert.equal(html.match(/date=2026-12-02/g)?.length, 9)
+    assert.ok(html.includes('No report'))
+  })
+
+  it('scores stored revisions across midnight and reset, carrying changes but never missing reports', async () => {
+    let storage = createMemoryStore()
+    async function ingest(time: string, snow: string, amount: string) {
+      await storage.del('snow-report:cache')
+      let html = `<div>NEW SNOW ${snow} CM LAST HOUR 0 CM 24 HOURS 4 CM 48 HOURS 6 CM 7 DAYS 12 CM BASE DEPTH 150 CM SEASON TOTAL 500 CM</div>
+        <h3>Friday</h3>Snow: ${amount} cm<h3>Saturday</h3>Snow: unreadable cm`
+      await createSnowReportService({ storage, now: () => new Date(time), fetch: async () => new Response(html) }).getSnowReport()
+    }
+    // Friday Dec 11. Vancouver is UTC−7; a change at local midnight belongs to the new day.
+    await ingest('2026-12-08T06:59Z', '1', '9')
+    await ingest('2026-12-08T07:00Z', '1', '7')
+    await ingest('2026-12-09T19:00Z', '1', '7')
+    await ingest('2026-12-10T21:59Z', '1', '4')
+    await ingest('2026-12-10T22:00Z', '0', '15')
+    await ingest('2026-12-11T22:00Z', 'unavailable', '15')
+    let period = calendarPeriod(new URLSearchParams('year=2026&month=12'), new Date('2026-12-14T12:00Z'))
+    let days = await loadAccuracy(period, storage)
+    let friday = days[10]!
+    assert.deepEqual(friday.forecasts.slice(0, 4), [4, 7, 7, 9])
+    assert.equal(friday.changes?.[1], '2026-12-08')
+    assert.equal(friday.actual, 0)
+    assert.equal(difference(friday, 1), -4)
+    assert.equal(days[11]?.actual, null)
+    // The existing forecast parser treats unreadable amounts as zero, unlike a missing report.
+    assert.equal(days[11]?.forecasts[0], 0)
+    assert.equal(difference(days[11]!, 1), null)
+  })
+
+  it('does not present an unavailable audit as an empty or zero-snow month', async () => {
+    let html = await renderToString(jsx(CalendarPage, {
+      shell: { stylesheetHref: '/app.css' }, period: calendarPeriod(new URLSearchParams()),
+      calendar: { value: null, error: 'unavailable' },
+    }))
+    assert.ok(html.includes('Audit data could not be loaded'))
+    assert.ok(!html.includes('days compared'))
   })
 
   it('scores each reported day once, even when one season has more data', () => {

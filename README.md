@@ -235,8 +235,10 @@ as stale and stops serving it after six hours.
 
 ## Forecast audit
 
-The [audit](http://localhost:3000/audit) starts with up to 30 completed days in the current
-winter. The audit window is November 1 through April 15 inclusive in Revelstoke. In summer,
+The [audit](http://localhost:3000/audit) opens on the current winter through yesterday.
+The sparkline shows daily reported minus forecast: up means the forecast was too low,
+down means too high, and gaps mean no comparison. Week shows up to seven completed days;
+Month opens a calendar month. The audit window is November 1 through April 15 inclusive in Revelstoke. In summer,
 the latest winter remains available until November 1. Use `/audit?range=season` for that
 winter or `/audit?range=all` for all winters since New Snow tracking started in February 2026.
 The latest matched day opens first, even when dry. Select a daily row, then choose a forecast

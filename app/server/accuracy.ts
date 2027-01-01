@@ -27,11 +27,16 @@ export function calendarPeriod(query: URLSearchParams, now = new Date()) {
     month = year === Number(latest.slice(0, 4)) ? Number(latest.slice(5, 7)) : 3
   }
   let requested = query.get('range')
-  let range: 'season' | 'all' | null = requested === 'season' || requested === 'all' ? requested : null
+  // Old chart bookmarks without a month used a rolling 30-day window.
+  let validYear = Number.isInteger(year) && year >= 1001 && year <= 9998
+  let range: 'season' | 'all' | 'week' | 'rolling' | null =
+    requested === 'season' || requested === 'all' || requested === 'week' || requested === 'rolling' ? requested
+      : validYear ? null : query.has('view') ? 'rolling' : 'season'
+  let rolling = range === 'week' ? shiftDate(through, -6) : range === 'rolling' ? shiftDate(through, -29) : null
   // A shared day can outlive the rolling window or current season.
   let selected = query.get('date')
   if (!query.has('year') && range !== 'all' && selected && /^\d{4}-(0[1-9]|1[012])-\d{2}$/.test(selected)
-    && (selected < seasonStart || (!range && selected < shiftDate(through, -29)))) {
+    && (selected < seasonStart || (rolling && selected < rolling))) {
     range = null
     year = Number(selected.slice(0, 4))
     month = Number(selected.slice(5, 7))
@@ -43,10 +48,7 @@ export function calendarPeriod(query: URLSearchParams, now = new Date()) {
   if (period) {
     start = period + '-01'
     end = month === 4 ? period + '-15' : formatDate(new Date(Date.UTC(year, month, 0)))
-  } else if (!range) {
-    let rolling = shiftDate(through, -29)
-    if (rolling > start) start = rolling
-  }
+  } else if (rolling && rolling > start) start = rolling
   let lead = LEADS.find(n => n === Number(query.get('lead'))) ?? 1
   let view = VIEWS.find(name => name.toLowerCase() === query.get('view')) ?? VIEWS[0]
   return { start, end, today, period, latest, lead, view, selected, range, detail: query.get('detail') }

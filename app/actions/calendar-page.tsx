@@ -37,14 +37,48 @@ function rangePicker(p: CalendarPeriod) {
     }
   }
   return <nav class="ranges" aria-label="Score range">
-    <a href={href(p.lead, null)} aria-current={!p.range && !p.period ? 'page' : undefined}>Last 30 days</a>
+    <a href={href(p.lead, 'season')} aria-current={p.range === 'season' ? 'page' : undefined}>Current season</a>
+    <a href={href(p.lead, 'week')} aria-current={p.range === 'week' ? 'page' : undefined}>Week</a>
     <details>
       <summary aria-current={p.period ? 'page' : undefined}>Month ⌄</summary>
       <div>{months.map(m => <a key={m} href={href(p.lead, null, m)} aria-current={p.period === m ? 'page' : undefined}>{monthTitle(m)}</a>)}</div>
     </details>
-    <a href={href(p.lead, 'season')} aria-current={p.range === 'season' ? 'page' : undefined}>Season</a>
     <a href={href(p.lead, 'all')} aria-current={p.range === 'all' ? 'page' : undefined}>All time</a>
   </nav>
+}
+
+// One slot per calendar day, including blanks. Keep zeroes on the baseline
+// and leave gaps where either half of the comparison is unavailable.
+function trend(days: SnowDay[], lead: number) {
+  let misses = days.map(day => difference(day, lead))
+  if (!misses.some(n => n != null)) return null
+  let peak = Math.max(1, ...misses.map(n => Math.abs(n ?? 0)))
+  let paths = ['', '', '']
+  for (let [i, n] of misses.entries()) {
+    if (n == null) continue
+    let height = Math.max(1, Math.round(32 * Math.abs(n) / peak))
+    paths[Math.sign(n) + 1] += `M${i + 0.5} ` + (n === 0 ? '-1v2' : `0v${-Math.sign(n) * height}`)
+  }
+  let first = shortDate(days[0]!.date)
+  let last = shortDate(days.at(-1)!.date)
+  return <figure class="trend">
+    <figcaption>
+      <span data-sign="1">↑ Forecast too low</span>
+      <span data-sign="-1">↓ Too high</span>
+      <span>{lead}d · ±{peak} cm</span>
+    </figcaption>
+    <svg viewBox={`0 -34 ${days.length} 68`} preserveAspectRatio="none" role="img"
+      aria-label={`Daily reported minus forecast, ${first} to ${last}. Gaps are missing comparisons. Scale plus or minus ${peak} cm.`}>
+      <path d={`M0 0H${days.length}`} stroke="var(--rule)" />
+      {paths.map((d, i) => <path key={i} data-sign={i - 1} d={d} stroke="currentColor" strokeWidth="0.74" />)}
+    </svg>
+    <div>
+      <span>{first}</span>
+      {days.map(({ date }, i) => date.endsWith('-01') && i / days.length > 0.16 && i / days.length < 0.84
+        ? <time key={date} datetime={date} style={{ left: i / days.length * 100 + '%' }}>{shortDate(date)}</time> : null)}
+      <span>{last}</span>
+    </div>
+  </figure>
 }
 
 function verdict(day: SnowDay, p: CalendarPeriod, full = false) {
@@ -115,28 +149,30 @@ function comparison(days: SnowDay[]) {
 
 function explorer(days: SnowDay[], p: CalendarPeriod) {
   let { lead, range, period } = p
-  let months = range ? [...new Set(days.map(d => d.date.slice(0, 7)))] : []
+  let paged = range === 'season' || range === 'all'
+  let months = paged ? [...new Set(days.map(d => d.date.slice(0, 7)))] : []
   let explicit = days.find(d => d.date === p.selected)
   let detail = explicit?.date.slice(0, 7) ?? p.detail
   let candidates = detail && months.includes(detail) ? days.filter(d => d.date.startsWith(detail)) : days
   let selected = explicit ?? candidates.findLast(d => difference(d, lead) != null)
     ?? candidates.findLast(d => d.actual != null || d.forecasts.some(v => v != null))
   let month = selected?.date.slice(0, 7) ?? candidates.at(-1)?.date.slice(0, 7)
-  let rows = range && month ? days.filter(d => d.date.startsWith(month)) : days
+  let rows = paged && month ? days.filter(d => d.date.startsWith(month)) : days
   let page = month ? months.indexOf(month) : -1
   let monthStep = (m: string | undefined, label: string) => m
     ? <a href={href(lead, range, m)} aria-label={label}><ChevronRight /></a> : <span />
   let { stats, summary } = metrics(days, lead)
-  let title = period ? monthTitle(period) : range === 'all' ? 'All winters' : range ? 'Current season' : 'Last 30 days'
+  let title = period ? monthTitle(period) : range === 'all' ? 'All winters' : range === 'week' ? 'Last 7 days'
+    : range === 'rolling' ? 'Last 30 days' : 'Current season'
   return <main id="accuracy">
-    <h1>Forecast audit</h1>
+    <header><h1>Forecast audit</h1>{rangePicker(p)}</header>
+    {range !== 'all' && trend(days, lead)}
     <div class="columns">
       {selected ? inspection(days, selected, p) : <section class="inspection">
-        <h2>{month && range ? monthTitle(month) : title}</h2>
+        <h2>{month && paged ? monthTitle(month) : title}</h2>
         <p>{p.start >= p.today ? 'Reports pending.' : 'No daily readings here.'} Try another month or range.</p>
       </section>}
       <section class="scores">
-        {rangePicker(p)}
         <h2>{title} · {earlier(lead)}</h2>
         <p>{p.start <= p.end && `${shortDate(p.start)}, ${p.start.slice(0, 4)} – ${shortDate(p.end)}, ${p.end.slice(0, 4)} · `}{summary}</p>
         <div class="stats">
@@ -144,7 +180,7 @@ function explorer(days: SnowDay[], p: CalendarPeriod) {
           <span>Too low<b>{stats[1][1]}</b></span><span>Avg. miss<b>{stats[0][1]} {stats[0][2]}</b></span>
         </div>
         {comparison(days)}
-        {range && month && <div class="steps">
+        {paged && month && <div class="steps">
           {monthStep(months[page - 1], 'Previous detail month')}
           <h2>Daily detail · {monthTitle(month)}</h2>
           {monthStep(months[page + 1], 'Next detail month')}

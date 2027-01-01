@@ -15,6 +15,29 @@ function revision(firstSeen: string, amount: number) {
 }
 
 describe('forecast accuracy calendar', () => {
+  it('defaults to the current winter and limits Week to completed days in that winter', () => {
+    let now = new Date('2027-01-03T03:30:00Z')
+    let current = calendarPeriod(new URLSearchParams(), now)
+    assert.equal(current.range, 'season')
+    assert.equal(current.start, '2026-11-01')
+    assert.equal(current.end, '2027-01-01')
+    let week = new URLSearchParams('range=week')
+    assert.equal(calendarPeriod(week, now).start, '2026-12-26')
+    assert.equal(calendarPeriod(week, new Date('2027-11-04T18:00Z')).start, '2027-11-01')
+  })
+
+  it('plots signed misses on the chosen lead, leaving a gap rather than inventing zero', async () => {
+    let period = calendarPeriod(new URLSearchParams('lead=2'), new Date('2026-11-05T18:00Z'))
+    let value = [6, null, 3, 4].map((actual, i) => ({ date: '2026-11-0' + (i + 1), actual, forecasts: [0, 4] }))
+    let html = await renderToString(jsx(CalendarPage, {
+      shell: { stylesheetHref: '/app.css' }, period, calendar: { value, error: null },
+    }))
+    assert.ok(html.includes('M0.5 0v-32'))
+    assert.ok(!html.includes('M1.5 '))
+    assert.ok(html.includes('M2.5 0v16'))
+    assert.ok(html.includes('M3.5 -1v2'))
+  })
+
   it('ends the rolling window yesterday in Revelstoke, including across New Year', () => {
     let p = calendarPeriod(new URLSearchParams('view=difference&lead=8'), new Date('2027-01-03T03:30:00Z'))
     assert.equal(p.start, '2026-12-03')
@@ -77,7 +100,7 @@ describe('forecast accuracy calendar', () => {
   })
 
   it('opens an aged rolling or season link in the selected month', () => {
-    for (let range of ['', 'season']) {
+    for (let range of ['week', 'rolling', 'season']) {
       let query = new URLSearchParams({ date: '2026-03-19', lead: '5', range })
       let p = calendarPeriod(query, new Date('2027-01-01T19:00Z'))
       assert.equal(p.period, '2026-03')

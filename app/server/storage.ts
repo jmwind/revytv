@@ -9,6 +9,8 @@ export interface KeyValueStore {
   get<T>(key: string): Promise<T | null>
   getMany<T>(keys: string[]): Promise<Record<string, T>>
   set(key: string, value: unknown, ttlSeconds?: number | null): Promise<void>
+  addMember(key: string, value: object): Promise<void>
+  members<T>(key: string): Promise<T[]>
   del(key: string): Promise<void>
   getWithMock<T>(key: string, currentAmount?: number, date?: string): Promise<T | null>
   useUpstash(): boolean
@@ -211,7 +213,31 @@ export async function getWithMock<T>(key: string, currentAmount?: number, date?:
   return localGetWithMock<T>(key, currentAmount, date)
 }
 
-export const storage: KeyValueStore = { get, getMany, set, del, getWithMock, useUpstash, storageMode }
+// A check is one immutable JSON member. Concurrent cache misses must not
+// replace each other's observations, even with identical timestamps.
+// Keep local checks out of the JSON rewritten on every cache update.
+function memberFile(key: string) {
+  return path.join(path.dirname(LOCAL_STORAGE_PATH), `${encodeURIComponent(key)}.jsonl`)
+}
+
+async function addMember(key: string, value: object) {
+  if (useUpstash()) {
+    await getRedis().sadd(key, value)
+    return
+  }
+  ensureLocalStorage()
+  fs.appendFileSync(memberFile(key), JSON.stringify(value) + '\n')
+}
+
+async function members<T>(key: string): Promise<T[]> {
+  if (useUpstash()) return getRedis().smembers<T[]>(key)
+  let file = memberFile(key)
+  if (!fs.existsSync(file)) return []
+  let lines = fs.readFileSync(file, 'utf8').trimEnd().split('\n')
+  return [...new Set(lines)].map(line => JSON.parse(line))
+}
+
+export const storage: KeyValueStore = { get, getMany, set, addMember, members, del, getWithMock, useUpstash, storageMode }
 
 // In-memory store for tests and one-off scripts.
 export function createMemoryStore(initial: Record<string, unknown> = {}): KeyValueStore & { data: Record<string, unknown> } {
@@ -231,6 +257,14 @@ export function createMemoryStore(initial: Record<string, unknown> = {}): KeyVal
     },
     async set(key, value) {
       data[key] = clone(value)
+    },
+    async addMember(key, value) {
+      let members = (data[key] ??= []) as string[]
+      let encoded = JSON.stringify(value)
+      if (!members.includes(encoded)) members.push(encoded)
+    },
+    async members<T>(key: string): Promise<T[]> {
+      return ((data[key] ?? []) as string[]).map(value => JSON.parse(value))
     },
     async del(key) {
       delete data[key]

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
@@ -137,6 +138,13 @@ const peak = { date, recordedAt: date + 'T20:00Z', newSnow: 0 }
 const dry = Array.from({ length: 48 }, (_, i) => check(open + i * hour / 2, 0))
 
 describe('offline shadow observations', () => {
+  it('refuses local delivery checks rather than parsing a shared outcomes file', () => {
+    let result = spawnSync(process.execPath, ['app/server/shadow-cli.ts', 'delivery', '2026-12-01'], { env: {}, encoding: 'utf8' })
+    assert.equal(result.status, 1)
+    assert.ok(result.stderr.includes('requires read-only KV access'))
+    assert.equal(result.stdout, '')
+  })
+
   it('uses the last check strictly before each cutoff, never substitutes for omissions or ties', () => {
     let early = open - 15 * hour
     let checks = [check(open, 0, 9), check(open - 1000, 0, null), check(open - 2000, 0, 8),

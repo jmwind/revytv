@@ -286,7 +286,7 @@ weather requests, Redis operations or delayed sends.
    (no competing `UPSTASH_REDIS_REST_*` overrides), run
    `npm run -s shadow -- delivery FIRST` after 22:00 UTC on the first slot and
    on slot 14 (FIRST + 13 days). Use the original date even after outages. Without
-   KV variables the CLI uses local data only. This command reads **only** job and
+   KV variables the CLI refuses to run. This command reads **only** job and
    attempt metadata, never forecasts or outcomes. Expect six `saved` receipts per
    day, latency from scheduled time including jitter, wind completeness, HTTP or
    failure status. Missing jobs/attempts count against coverage; success needs

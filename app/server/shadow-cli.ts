@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { shiftDate } from './forecast-totals.ts'
 import { reliability, studyRows, type AirportHour } from './shadow-study.ts'
 import { scoreStudy } from './shadow-score.ts'
-import { storage } from './storage.ts'
+import { storage, useUpstash } from './storage.ts'
 
 class Usage extends Error {}
 
@@ -18,6 +18,8 @@ async function freeze(first: string, start: string, through: string) {
 }
 
 async function run() {
+  // Local storage would parse all observations, even for one metadata key.
+  if (!useUpstash()) throw new Usage('Shadow requires read-only KV access. Local data is never loaded.')
   let [mode, arg, start, through] = process.argv.slice(2)
   if (mode === 'delivery' && arg) return reliability(storage, arg)
   if (mode === 'freeze' && arg && start && through) {

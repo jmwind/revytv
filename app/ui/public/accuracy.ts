@@ -2,6 +2,7 @@
 export interface SnowDay {
   date: string
   actual: number | null
+  changes?: (string | null)[]
   forecasts: (number | null)[]
 }
 

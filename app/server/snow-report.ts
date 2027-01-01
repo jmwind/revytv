@@ -1,5 +1,5 @@
 // Fetch and parse the resort snow report, and record how forecasts change.
-import { assignForecastDates, resortClock, snowReportDate } from './forecast-dates.ts'
+import { type DateKey, assignForecastDates, resortClock, snowReportDate } from './forecast-dates.ts'
 import { trackForecastTotals, type ForecastTotal } from './forecast-totals.ts'
 import { storage as defaultStorage, type ForecastRevision, type KeyValueStore, type StorageMode } from './storage.ts'
 
@@ -54,7 +54,20 @@ export interface ZoneStatus {
   label: string
 }
 
+type SnowLine = { status: 'numeric'; amount: number } | { status: 'omitted' | 'unparseable'; amount: null }
+
+export interface ReportCheck {
+  checkedAt: string
+  newSnow: number | null
+  valleyIssuedAt: string | null
+  alpineIssuedAt: string | null
+  alpineValidFrom: string | null
+  alpineValidTo: string | null
+  periods: Array<SnowLine & { key: string; day: string; freezingLevel: FreezingLevel }>
+}
+
 export interface ParsedSnowReport {
+  snowLines: SnowLine[]
   weather: Weather
   snow: SnowStats
   /** The resort team's own read on the day, or null when they have not written one. */
@@ -163,7 +176,7 @@ export function parseSnowReport(html: string): ParsedSnowReport {
     seasonTotal: cm('seasonTotal', /SEASON\s+TOTAL[\s\S]{0,100}?(\d+)\s*CM/i),
   }
 
-  let forecast = extractForecast(html)
+  let { forecast, snowLines } = parsePeriods(html)
   if (forecast.length === 0) missingFields.push('forecast')
 
   // The first period is the current one, and the source of the temperature and wind above.
@@ -180,6 +193,7 @@ export function parseSnowReport(html: string): ParsedSnowReport {
     synopsis: extractSynopsis(html),
     zones: extractZones(html),
     forecast,
+    snowLines,
     forecastIssuedAt: parseIssuedAt(text),
     missingFields,
   }
@@ -273,17 +287,39 @@ function resortLocalToIso(year: number, month: number, day: number, hour: number
 
 // Alpine forecast only, in document order; day names may repeat in 10-day forecasts.
 export function extractForecast(html: string): ParsedForecastDay[] {
+  return parsePeriods(html).forecast
+}
+
+// The public feed historically defaults missing amounts to 0. Keep that
+// convention separate from what we can actually verify on the source page.
+function parseSnowLine(section: string): SnowLine {
+  let lines = [...section.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)]
+    .map(match => match[1]!.replace(/<[^>]*>|&nbsp;/gi, ' ').trim())
+    .filter(line => /^Snow\b/i.test(line))
+  if (!lines.length && !/\bSnow\s*:/i.test(section)) return { status: 'omitted', amount: null }
+  let match = lines.length === 1 && lines[0]!.match(/^Snow:\s*(\d+)\s*cm\.?$/i)
+  if (match && Number.isSafeInteger(Number(match[1]))) return { status: 'numeric', amount: Number(match[1]) }
+  return { status: 'unparseable', amount: null }
+}
+
+function parsePeriods(html: string) {
   let forecast: ParsedForecastDay[] = []
+  let snowLines: SnowLine[] = []
   let validDays = 'Today|Tonight|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday'
 
   let alpineMatch = html.match(/id="alpine"[\s\S]*?>([\s\S]*?)(?=<[^>]*id="valley"|$)/i)
   let alpineHtml = alpineMatch?.[1] ?? html
+  let sectionEnd = alpineHtml.search(/<\/section>/i)
 
   let sectionPattern = new RegExp(`<h[1-6][^>]*>\\s*(${validDays})\\s*</h[1-6]>([\\s\\S]*?)(?=<h[1-6]|$)`, 'gi')
 
   for (let match of alpineHtml.matchAll(sectionPattern)) {
     let rawDay = match[1] ?? ''
     let day = rawDay.charAt(0).toUpperCase() + rawDay.slice(1).toLowerCase()
+    // Never treat the legacy whole-page fallback as verified alpine data.
+    if (alpineMatch && (sectionEnd < 0 || match.index < sectionEnd)) {
+      snowLines.push(parseSnowLine(match[2] ?? ''))
+    }
     let sectionText = (match[2] ?? '').replace(/<[^>]*>/g, ' ')
 
     let snowMatch = sectionText.match(/Snow:\s*(\d+)\s*cm/i)
@@ -300,7 +336,7 @@ export function extractForecast(html: string): ParsedForecastDay[] {
     forecast.push({ day, amount, freezingLevel, description })
   }
 
-  return forecast
+  return { forecast, snowLines }
 }
 
 export function createSnowReportService(deps: SnowReportDeps = {}) {
@@ -324,11 +360,13 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
     let fetchedAtDate = now()
     let fetchedAt = fetchedAtDate.toISOString()
 
-    let periods = trackForecastHistory(parsed.forecast, fetchedAtDate)
+    let dateKeys = assignForecastDates(parsed.forecast.map(f => f.day), fetchedAtDate)
+    let periods = trackForecastHistory(parsed.forecast, dateKeys, fetchedAt)
     let [forecast, statsChangedAt, forecastTotals] = await Promise.all([
       periods,
       trackStatsChange(parsed.snow, parsed.weather, fetchedAt),
       periods.then((days) => trackForecastTotals(storage, days, fetchedAt)),
+      recordCheck(parsed, dateKeys, fetchedAtDate),
       parsed.snow.seasonTotal ? storeSeasonTotal(parsed.snow.seasonTotal, fetchedAt) : Promise.resolve(),
       parsed.missingFields.includes('newSnow') ? undefined : storeNewSnow(parsed.snow.newSnow, fetchedAt),
     ])
@@ -382,13 +420,33 @@ export function createSnowReportService(deps: SnowReportDeps = {}) {
     await storage.set(key, { date, newSnow, recordedAt: fetchedAt } satisfies NewSnowRecord)
   }
 
-  async function trackForecastHistory(forecasts: ParsedForecastDay[], fetchedAtDate: Date): Promise<ForecastDay[]> {
-    let fetchedAt = fetchedAtDate.toISOString()
-    let dateKeys = assignForecastDates(
-      forecasts.map((f) => f.day),
-      fetchedAtDate,
-    )
+  async function recordCheck(parsed: ParsedSnowReport, keys: Array<DateKey | null>, at: Date) {
+    let check: ReportCheck = {
+      checkedAt: at.toISOString(),
+      newSnow: parsed.missingFields.includes('newSnow') ? null : parsed.snow.newSnow,
+      valleyIssuedAt: parsed.forecastIssuedAt,
+      // RWDI gives period labels but no issue time or explicit validity bounds.
+      alpineIssuedAt: null,
+      alpineValidFrom: null,
+      alpineValidTo: null,
+      periods: parsed.snowLines.flatMap((line, i) => {
+        let key = keys[i]?.key
+        let { day, freezingLevel } = parsed.forecast[i]!
+        return key ? [{ key, day, freezingLevel, ...line }] : []
+      }),
+    }
+    try {
+      await storage.addMember(`report-checks:v1:${snowReportDate(at)}`, check)
+    } catch {
+      console.error('Could not record snow report coverage')
+    }
+  }
 
+  async function trackForecastHistory(
+    forecasts: ParsedForecastDay[],
+    dateKeys: Array<DateKey | null>,
+    fetchedAt: string,
+  ): Promise<ForecastDay[]> {
     let plainByDate = new Map<string, Promise<ForecastRecord | null>>()
     return Promise.all(forecasts.map((forecast, i) => trackOne(forecast, dateKeys[i] ?? null)))
 

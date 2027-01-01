@@ -219,6 +219,47 @@ Revelstoke dates and skips days without a report. At first use, totals marked �
 from recorded revisions as of each day's first daytime forecast, using the current window
 length and only complete, non-mock records.
 
+### Server observations for forecast studies
+
+Checked 2027-01-01: RMR's [printable report](https://www.revelstokemountainresort.com/internal/printable-avalanche-report/)
+says **“New Snow (reset at 3pm)”**, distinct from rolling 24 hours. We group observations by the
+Revelstoke date the window ends, from 15:00 inclusive the previous day to 15:00 exclusive.
+The [snow report](https://www.revelstokemountainresort.com/mountain/conditions/snow-report/)
+credits **RWDI** for alpine forecasts. Four daily model inputs are not issue times. Today,
+Tonight and weekday labels give no precise validity boundaries; there is no evidence here
+that alpine accumulation matches the reset window. The Environment Canada issue stamp
+(Jan 1 at 11:00 PCT on the page checked) belongs to **valley**, not alpine. The printable
+header is not an observation time for the snow gauge. See also the Feb 6, 2026 page in
+`test/fixtures/snow-report.html`.
+
+Each successful fresh server parse adds one immutable `ReportCheck` to Redis set
+`report-checks:v1:YYYY-MM-DD` (window end date, **not** forecast target). Read with
+`storage.members<ReportCheck>(key)` / `SMEMBERS`; local development uses daily JSON lines
+under `data/`. The ten-minute cache normally limits this to 144 writes/day, about 156 kB/day
+of fixture JSON before storage overhead, retained without expiry. Concurrent misses can add
+more; identical observations at the same millisecond coalesce. No extra fetch, polling or
+backfill. Visits, upstream failures and storage failures can leave gaps. Absent data,
+including legacy history alone, cannot establish coverage. These checks never feed the
+public report, totals, alerts or Audit; those still use the original numeric fallback.
+
+For a study:
+
+- Sort by UTC `checkedAt` (server parse time, not gauge time or forecast release).
+  `valleyIssuedAt` interprets the printed time as resort local; alpine issue and validity
+  fields stay null. Period `key` uses the existing document-order date assignment, not
+  a source guarantee. An empty list or absent target means no confirmed coverage.
+- For target D at lead one, read the set ending D−1. Use the last check strictly before
+  15:00 on D−1, recording its age. For longer leads use the existing local calendar-day
+  cutoff (read both reset windows overlapping that day). Require one matching plain D key,
+  not `:day`/`:night`. Only `numeric` is measured text, including explicit 0 cm. `omitted`
+  (no Snow line) and `unparseable` (e.g. a range) both have null amount. Do not substitute
+  an older number for an unknown latest check. Flag conflicting ties rather than picking one.
+- In the set ending D, take the latest **non-null** `newSnow` by time and report its distance
+  from reset and any later missing readings. Compare separately with the `newsnow:D` peak
+  and its time. Neither proves the final total. No change to Audit cutoffs or scoring.
+
+### Other feeds
+
 Below the official avalanche forecast, [Backcountry field reports](http://localhost:3000/#min)
 summarizes seven local calendar days of observations from Avalanche Canada's
 [Mountain Information Network](https://avalanche.ca/mountain-information-network/submissions).
